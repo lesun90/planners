@@ -1,0 +1,49 @@
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag")
+
+package(default_visibility = ["//visibility:public"])
+
+# Optional features. Example: bazel build --//:with_rerun=false //apps/...
+bool_flag(
+    name = "with_rerun",
+    build_setting_default = True,
+)
+
+bool_flag(
+    name = "with_bullet",
+    build_setting_default = True,
+)
+
+bool_flag(
+    name = "with_fast_downward",
+    build_setting_default = True,
+)
+
+config_setting(
+    name = "rerun_enabled",
+    flag_values = {":with_rerun": "True"},
+)
+
+config_setting(
+    name = "bullet_enabled",
+    flag_values = {":with_bullet": "True"},
+)
+
+config_setting(
+    name = "fast_downward_enabled",
+    flag_values = {":with_fast_downward": "True"},
+)
+
+filegroup(
+    name = "configs",
+    srcs = glob(["configs/**"]),
+)
+
+filegroup(
+    name = "benchmarks",
+    srcs = glob(["benchmarks/**"]),
+)
+
+filegroup(
+    name = "data",
+    srcs = glob(["data/**"]),
+)

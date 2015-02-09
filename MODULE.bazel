@@ -1,0 +1,41 @@
+"""le_planners - Motion Planning Framework."""
+
+module(
+    name = "le_planners",
+    version = "0.1.0",
+)
+
+# --- Bazel Central Registry ------------------------------------------------
+bazel_dep(name = "rules_cc", version = "0.0.17")
+bazel_dep(name = "bazel_skylib", version = "1.7.1")
+bazel_dep(name = "platforms", version = "0.0.10")
+bazel_dep(name = "protobuf", version = "29.3")
+bazel_dep(name = "glog", version = "0.7.1")
+bazel_dep(name = "gflags", version = "2.2.2")
+bazel_dep(name = "googletest", version = "1.15.2", dev_dependency = True)
+# Header-only Boost.Graph for the vendored Push-and-Swap (see docs/DECISIONS.md).
+bazel_dep(name = "boost.graph", version = "1.83.0.bcr.1")
+
+# compile_commands.json for clangd / clang-tidy:  bazel run @hedron_compile_commands//:refresh_all
+bazel_dep(name = "hedron_compile_commands", dev_dependency = True)
+git_override(
+    module_name = "hedron_compile_commands",
+    commit = "4f28899228fb3ad0126897876f147ca15026151e",
+    remote = "https://github.com/hedronvision/bazel-compile-commands-extractor.git",
+)
+
+# --- Libraries provided by the Docker image (docker/Dockerfile) ------------
+# Bullet (apt: libbullet-dev) and the Rerun C++ SDK (built into /opt/rerun).
+new_local_repository = use_repo_rule("@bazel_tools//tools/build_defs/repo:local.bzl", "new_local_repository")
+
+new_local_repository(
+    name = "bullet",
+    build_file = "//bazel:bullet.BUILD",
+    path = "/usr",
+)
+
+new_local_repository(
+    name = "rerun_sdk",
+    build_file = "//bazel:rerun_sdk.BUILD",
+    path = "/opt/rerun",
+)

@@ -1,0 +1,11 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "core",
+    hdrs = [
+        "config.hpp",
+        "registry.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = ["@protobuf"],
+)

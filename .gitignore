@@ -1,0 +1,7 @@
+bazel-*
+out/
+compile_commands.json
+external
+user.bazelrc
+.cache/
+.DS_Store

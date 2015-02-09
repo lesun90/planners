@@ -1,0 +1,37 @@
+# --- language and warnings ------------------------------------------------
+common --enable_bzlmod
+build --cxxopt=-std=c++20
+build --host_cxxopt=-std=c++20
+build --copt=-Wall
+build --copt=-Wextra
+build --copt=-Wpedantic
+build --copt=-fdiagnostics-color=always
+# Reproducibility: never fuse a*b+c into one FMA instruction. Compilers fuse
+# differently per architecture (x86-64 vs arm64, e.g. Docker on Apple silicon),
+# which changes the last bit of results and then the whole run.
+build --copt=-ffp-contract=off
+build --host_copt=-ffp-contract=off
+# Third-party targets override warnings with copts = ["-w"].
+
+# --- configurations -------------------------------------------------------
+build:release --compilation_mode=opt
+build:release --copt=-O3
+build:release --copt=-DNDEBUG
+
+build:debug --compilation_mode=dbg
+build:debug --copt=-O0
+build:debug --copt=-g
+
+build:asan --compilation_mode=dbg
+build:asan --copt=-fsanitize=address,undefined
+build:asan --copt=-fno-omit-frame-pointer
+build:asan --linkopt=-fsanitize=address,undefined
+
+build:norerun --//:with_rerun=false
+build:nobullet --//:with_bullet=false
+build:minimal --//:with_rerun=false --//:with_bullet=false --//:with_fast_downward=false
+
+# --- inside Docker --------------------------------------------------------
+build --disk_cache=~/.cache/bazel-disk
+
+try-import %workspace%/user.bazelrc
