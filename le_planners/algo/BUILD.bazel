@@ -1,0 +1,9 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# Reusable, header-only algorithm library. Depends ONLY on the C++20 standard
+# library: no scene, simulator, registry, YAML, Rerun, Bullet or Boost.
+cc_library(
+    name = "algo",
+    hdrs = glob(["*.hpp"]),
+    visibility = ["//visibility:public"],
+)

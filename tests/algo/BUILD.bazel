@@ -1,0 +1,65 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+# Unit tests for le_algo. Each test doubles as a usage example.
+cc_library(
+    name = "fixtures",
+    testonly = True,
+    hdrs = [
+        "crossing_fixture.hpp",
+        "fixtures.hpp",
+        "team_fixture.hpp",
+    ],
+    deps = [
+        "//le_planners/algo",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_library(
+    name = "test_main",
+    testonly = True,
+    srcs = ["test_main.cpp"],
+    visibility = ["//tests:__subpackages__"],
+    deps = [
+        "@gflags",
+        "@glog",
+        "@googletest//:gtest",
+    ],
+)
+
+[cc_test(
+    name = name,
+    size = "medium",
+    srcs = [name + ".cpp"],
+    deps = [
+        ":fixtures",
+        ":test_main",
+        "//le_planners/algo",
+        "@glog",
+        "@googletest//:gtest",
+    ],
+) for name in [
+    "centralized_planner_test",
+    "coop_astar_test",
+    "cooperative_planner_test",
+    "coordinated_planner_test",
+    "disjoint_set_test",
+    "follow_reserved_test",
+    "follow_tube_test",
+    "gnat_test",
+    "graph_search_test",
+    "hungarian_test",
+    "integration_test",
+    "nearest_neighbors_test",
+    "penalized_selector_test",
+    "pid_test",
+    "priority_planner_test",
+    "priority_rrt_planner_test",
+    "random_test",
+    "region_guided_tree_test",
+    "roadmap_test",
+    "robot_agent_test",
+    "rrt_test",
+    "sipp_test",
+    "unlabeled_planner_test",
+]]
