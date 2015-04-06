@@ -1,0 +1,12 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "scene",
+    srcs = ["scene.cpp"],
+    hdrs = ["scene.hpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/geometry",
+    ],
+)

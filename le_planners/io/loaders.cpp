@@ -1,0 +1,191 @@
+#include "le_planners/io/loaders.hpp"
+
+#include "le_planners/core/config.hpp"
+
+#include <google/protobuf/text_format.h>
+#include <glog/logging.h>
+
+#include <fstream>
+#include <sstream>
+
+namespace le_planners::io
+{
+    namespace
+    {
+        std::ifstream Open(const std::string& path)
+        {
+            std::ifstream in(path);
+            if(!in)
+                throw ConfigError("cannot open " + path);
+            return in;
+        }
+
+        void Expect(std::istream& in, const std::string& what, const std::string& file)
+        {
+            if(!in)
+                throw ConfigError(file + ": expecting " + what);
+        }
+
+        class ErrorCollector : public google::protobuf::io::ErrorCollector
+        {
+        public:
+            std::string errors;
+            void RecordError(int line, int column, std::string_view message) override
+            {
+                errors += "  line " + std::to_string(line + 1) + ":" + std::to_string(column + 1) + ": " +
+                          std::string(message) + "\n";
+            }
+        };
+    }
+
+    void LoadTextProto(const std::string& path, google::protobuf::Message& msg)
+    {
+        std::ifstream     in = Open(path);
+        std::stringstream ss;
+        ss << in.rdbuf();
+        google::protobuf::TextFormat::Parser parser;
+        ErrorCollector                       errors;
+        parser.RecordErrorsTo(&errors);
+        if(!parser.ParseFromString(ss.str(), &msg))
+            throw ConfigError("invalid " + std::string(msg.GetTypeName()) + " in " + path + ":\n" + errors.errors);
+    }
+
+    config::RunConfig LoadRunConfig(const std::string& path)
+    {
+        config::RunConfig cfg;
+        LoadTextProto(path, cfg);
+        return cfg;
+    }
+
+    Polygon ReadPolygon(std::istream& in, const bool with_heights)
+    {
+        int n = 0;
+        in >> n;
+        if(!in || n < 0)
+            throw ConfigError("expecting number of polygon vertices");
+        std::vector<Point2> v(static_cast<std::size_t>(n));
+        for(auto& p : v)
+            in >> p[0] >> p[1];
+        if(!in)
+            throw ConfigError("expecting polygon coordinates");
+        if(with_heights)
+        {
+            int h = 0;
+            in >> h;
+            for(int i = 0; i < h; ++i)
+            {
+                double z = 0;
+                in >> z;
+            }
+            if(!in)
+                throw ConfigError("expecting polygon heights");
+        }
+        Polygon poly(std::move(v));
+        poly.MakeCCW();
+        return poly;
+    }
+
+    Scene LoadMultiRobotScene(const config::MultiRobotScene& src, const PathResolver& paths)
+    {
+        Scene             scene;
+        const std::string sf = paths.Resolve(src.scene_file());
+        std::ifstream     in = Open(sf);
+        std::string       kw;
+        double            minx = 0, miny = 0, maxx = 0, maxy = 0;
+        int               dx = 0, dy = 0;
+        in >> kw >> minx >> miny >> maxx >> maxy >> dx >> dy;
+        Expect(in, "Grid2 minx miny maxx maxy dimx dimy", sf);
+        scene.grid = geometry::Grid2(dx, dy, minx, miny, maxx, maxy);
+
+        CameraHint cam;
+        std::array<double, 3> right{}, forward{};
+        in >> kw;  // SceneView
+        in >> kw >> cam.eye[0] >> cam.eye[1] >> cam.eye[2];
+        in >> kw >> cam.center[0] >> cam.center[1] >> cam.center[2];
+        in >> kw >> right[0] >> right[1] >> right[2];
+        in >> kw >> forward[0] >> forward[1] >> forward[2];
+        Expect(in, "SceneView data", sf);
+        scene.camera = cam;
+
+        std::string ground, obstacles;
+        in >> kw >> ground >> kw >> obstacles;
+        Expect(in, "GroundFile / ObstaclesFile", sf);
+        if(ground != "none" || obstacles != "none")
+            throw ConfigError(sf + ": mesh ground/obstacle files are not supported (docs/DECISIONS.md)");
+        int nobs = 0;
+        in >> kw >> nobs;
+        Expect(in, "Obstacles n", sf);
+        for(int i = 0; i < nobs; ++i)
+            scene.obstacles.push_back(ReadPolygon(in, /*with_heights=*/true));
+        // Boundary walls of thickness t outside the grid.
+        const double t = src.has_boundary_thickness() ? src.boundary_thickness() : 0.5;
+        scene.AddBoundaryWalls(minx - t / 2, miny - t / 2, maxx + t / 2, maxy + t / 2, t);
+
+        const std::string qf = paths.Resolve(src.query_file());
+        std::ifstream     q  = Open(qf);
+        int               nr = 0;
+        q >> kw >> nr;
+        Expect(q, "Robots n", qf);
+        for(int i = 0; i < nr; ++i)
+        {
+            Cfg c{};
+            q >> c[0] >> c[1] >> c[2];
+            Expect(q, "robot " + std::to_string(i) + " x y theta", qf);
+            scene.starts.push_back(c);
+        }
+        int ng = 0;
+        q >> kw >> ng;
+        Expect(q, "Goals n", qf);
+        for(int i = 0; i < ng; ++i)
+        {
+            Disc g;
+            q >> g.x >> g.y >> g.radius;
+            Expect(q, "goal " + std::to_string(i) + " x y radius", qf);
+            scene.goals.push_back(g);
+        }
+        std::size_t n = std::min(scene.starts.size(), scene.goals.size());
+        if(src.has_num_robots())
+            n = std::min<std::size_t>(n, static_cast<std::size_t>(src.num_robots()));
+        scene.starts.resize(n);
+        scene.goals.resize(n);
+        scene.name = src.scene_file();
+        LOG(INFO) << "scene " << sf << ": " << scene.obstacles.size() << " obstacles, " << n << " robots";
+        return scene;
+    }
+
+    Scene LoadFollowScene(const config::FollowScene& src, const PathResolver& paths)
+    {
+        Scene        scene;
+        const int    dims = src.has_grid_dims() ? src.grid_dims() : 128;
+        double       minx = src.has_grid_min() ? src.grid_min().x() : -40, miny = src.has_grid_min() ? src.grid_min().y() : -40;
+        double       maxx = src.has_grid_max() ? src.grid_max().x() : 40, maxy = src.has_grid_max() ? src.grid_max().y() : 40;
+
+        const std::string f  = paths.Resolve(src.obstacles_file());
+        std::ifstream     in = Open(f);
+        int               n  = 0;
+        in >> n;
+        Expect(in, "number of polygons", f);
+        for(int i = 0; i < n; ++i)
+            scene.obstacles.push_back(ReadPolygon(in, /*with_heights=*/false));
+        // Grid = union of configured grid and obstacle bounds (+ 2 eps).
+        constexpr double kEps = 2 * algo::kEpsilon;
+        for(const auto& p : scene.obstacles)
+        {
+            const auto bb = p.BoundingBox();
+            minx          = std::min(minx, bb.min[0] - kEps);
+            miny          = std::min(miny, bb.min[1] - kEps);
+            maxx          = std::max(maxx, bb.max[0] + kEps);
+            maxy          = std::max(maxy, bb.max[1] + kEps);
+        }
+        scene.grid = geometry::Grid2(dims, dims, minx, miny, maxx, maxy);
+        scene.AddOuterWalls(src.has_boundary_thickness() ? src.boundary_thickness() : 0.4);
+        scene.starts.push_back({src.start().x(), src.start().y(), src.start_theta()});
+        if(src.waypoints_size() > 0)
+        {
+            const auto& last = src.waypoints(src.waypoints_size() - 1);
+            scene.goals.push_back({last.x(), last.y(), last.radius()});
+        }
+        scene.name = src.obstacles_file();
+        return scene;
+    }
+}

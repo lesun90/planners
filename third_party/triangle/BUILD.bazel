@@ -1,0 +1,13 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "triangle",
+    srcs = ["triangle.cpp"],
+    hdrs = ["triangle.hpp"],
+    # Third-party code: silence warnings, keep K&R-era C idioms compiling.
+    copts = [
+        "-w",
+        "-fno-strict-aliasing",
+    ],
+    visibility = ["//visibility:public"],
+)

@@ -1,0 +1,20 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "geometry",
+    srcs = [
+        "grid.cpp",
+        "polygon.cpp",
+        "triangulation.cpp",
+    ],
+    hdrs = [
+        "grid.hpp",
+        "polygon.hpp",
+        "triangulation.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//third_party/triangle",
+    ],
+)

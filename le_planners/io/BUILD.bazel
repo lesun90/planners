@@ -1,0 +1,22 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "io",
+    srcs = [
+        "loaders.cpp",
+        "paths.cpp",
+    ],
+    hdrs = [
+        "loaders.hpp",
+        "paths.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/core",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/scene",
+        "@bazel_tools//tools/cpp/runfiles",
+        "@glog",
+        "@protobuf",
+    ],
+)
