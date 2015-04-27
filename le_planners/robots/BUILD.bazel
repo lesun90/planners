@@ -1,0 +1,47 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:defs.bzl", "le_component_library")
+
+cc_library(
+    name = "vehicle",
+    srcs = ["vehicle.cpp"],
+    hdrs = ["vehicle.hpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/core",
+        "//le_planners/geometry",
+        "//le_planners/scene",
+    ],
+)
+
+# Built-in vehicles (self-registering).
+le_component_library(
+    name = "robots",
+    srcs = [
+        "car.cpp",
+        "snake.cpp",
+    ],
+    hdrs = [
+        "car.hpp",
+        "snake.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vehicle",
+        "//le_planners/proto:config_cc_proto",
+    ],
+)
+
+# Optional Bullet vehicle: --//:with_bullet (needs libbullet-dev, see Dockerfile).
+le_component_library(
+    name = "bullet_car",
+    srcs = ["bullet_car.cpp"],
+    hdrs = ["bullet_car.hpp"],
+    copts = ["-Wno-unused-parameter"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":vehicle",
+        "//le_planners/proto:config_cc_proto",
+        "@bullet",
+    ],
+)
