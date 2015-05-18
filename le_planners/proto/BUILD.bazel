@@ -1,0 +1,35 @@
+load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
+load("@protobuf//bazel:proto_library.bzl", "proto_library")
+
+package(default_visibility = ["//visibility:public"])
+
+proto_library(
+    name = "config_proto",
+    srcs = [
+        "abstraction.proto",
+        "bench.proto",
+        "common.proto",
+        "planners.proto",
+        "result.proto",
+        "robots.proto",
+        "run_config.proto",
+        "search.proto",
+    ],
+    deps = ["@protobuf//:any_proto"],
+)
+
+cc_proto_library(
+    name = "config_cc_proto",
+    deps = [":config_proto"],
+)
+
+# Example of a planner defining its options in its own .proto (docs/ADDING_A_PLANNER.md).
+proto_library(
+    name = "example_proto",
+    srcs = ["example.proto"],
+)
+
+cc_proto_library(
+    name = "example_cc_proto",
+    deps = [":example_proto"],
+)

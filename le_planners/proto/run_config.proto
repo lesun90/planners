@@ -1,0 +1,60 @@
+// Top-level configuration of one le_demo run.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+
+message RunConfig {
+  optional string name = 1;
+  optional uint64 seed = 2;                 // default 1
+  Termination termination = 3;
+  Visualization viz = 4;
+  SceneSource scene = 5;
+  ComponentConfig planner = 6;
+  ComponentConfig robot = 7;                // vehicle model used by every robot
+  ComponentConfig abstraction = 8;          // "prm" | "tri" (planners that need one)
+  ComponentConfig search = 9;               // "coop_astar" | "sipp" | "pas" (multi-robot)
+}
+
+message Visualization {
+  // none | connect | save | spawn | serve.  The command line --viz overrides it.
+  optional string mode = 1;
+  optional string address = 2;              // for connect, e.g. "rerun+http://host.docker.internal:9876/proxy"
+  optional string save_path = 3;            // for save
+  optional int32 tree_batch = 4;            // log tree edges every N vertices (default 200)
+}
+
+// Where the workspace comes from: scene files in data/.
+message SceneSource {
+  oneof source {
+    MultiRobotScene multi_robot = 1;
+    FollowScene follow = 2;
+    TampScene tamp = 3;
+  }
+}
+
+// Multi-robot format: scene file (Grid2, SceneView, Obstacles) + query file (Robots, Goals).
+message MultiRobotScene {
+  string scene_file = 1;
+  string query_file = 2;
+  optional int32 num_robots = 3;            // use only the first N robots of the query
+  optional double boundary_thickness = 4;   // default 0.5
+}
+
+// Waypoint following: obstacle polygons (follow format) + start + waypoints.
+message FollowScene {
+  string obstacles_file = 1;
+  Vec2 grid_min = 2;
+  Vec2 grid_max = 3;
+  optional int32 grid_dims = 4;             // default 128
+  Vec2 start = 5;
+  optional double start_theta = 6;
+  repeated Disc waypoints = 7;              // first waypoint should contain the start
+  optional double boundary_thickness = 8;   // default 0.4
+}
+
+// Action-and-motion planning problem (rooms, doors, objects).
+message TampScene {
+  string problem_file = 1;
+}

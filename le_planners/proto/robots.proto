@@ -1,0 +1,33 @@
+// Vehicle model options. Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+message CarOptions {
+  optional double body_length = 1;          // 4.0
+  optional double body_width = 2;           // 1.5
+  optional double max_steer_deg = 3;        // 60
+  optional double max_velocity = 4;         // 8
+  optional double max_acceleration = 5;     // 2
+  optional double max_steer_velocity = 6;   // 4
+  optional double time_step = 7;           // 0.05
+}
+
+message SnakeOptions {
+  optional int32 num_links = 1;             // 0 = car model
+  optional double body_length = 2;          // 1.75 (links); car model uses its mesh dimensions
+  optional double body_width = 3;           // 1.2
+  optional double attach_distance = 4;      // 0.01
+  optional double max_steer_deg = 5;        // 85
+  optional double max_velocity = 6;         // 2
+  optional double max_acceleration = 7;     // 1
+  optional double max_steer_velocity = 8;   // 2.7
+  optional double time_step = 9;            // 0.1
+  optional bool front_wheel_driving = 10;   // true
+}
+
+message BulletCarOptions {
+  optional double max_engine_force = 1;     // 2500
+  optional double max_steering_step = 2;    // 0.2
+  optional double max_velocity = 3;         // 8
+}

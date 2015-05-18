@@ -1,0 +1,82 @@
+// Options of the built-in planners. New planners may define their options in
+// their own .proto file; nothing here needs to change.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+
+message ExtendOptions {
+  optional int32 min_steps = 1;
+  optional int32 max_steps = 2;
+  optional double prob_steer = 3;
+  optional double reach_tolerance = 4;
+}
+
+message RrtOptions {
+  ExtendOptions extend = 1;                 // 20 / 100 / 1.0 / 5
+  optional double goal_bias = 2;            // 0.05
+  NearestNeighborBackend nearest_neighbors = 3;
+}
+
+message EPlannerOptions {
+  ExtendOptions extend = 1;
+  optional double goal_bias = 2;            // 0.05
+  optional double select_penalty = 3;       // 0.85
+  optional double heuristic_exponent = 4;   // 8
+  optional double prob_select_nearest = 5;  // 0.9
+}
+
+message FollowOptions {
+  optional double reach_tolerance = 1;      // 1.0
+  optional double weight_base = 2;          // 1e8
+  optional double select_penalty = 3;       // 0.99
+  optional double prob_select_nearest = 4;  // 0.9
+  optional int32 extend_min_steps = 5;      // 40
+  optional int32 extend_max_steps = 6;      // 80
+}
+
+message CoopPlannerOptions {
+  optional int32 min_steps = 1;             // 20
+  optional int32 max_steps = 2;             // 100
+  optional double prob_select_nearest = 3;  // 0.9
+  optional double select_penalty = 4;       // 0.8
+  optional double robot_min_distance = 5;   // 4
+}
+
+message CoordPlannerOptions {
+  optional double select_penalty = 1;       // 0.1
+  optional double goal_tolerance = 2;       // 5
+}
+
+message PriorityOptions {
+  optional double reserve_clearance = 1;    // 4
+  optional double goal_clearance = 2;       // 5
+}
+
+message PriorityRrtOptions {
+  optional double reserve_clearance = 1;    // 5
+  optional double goal_clearance = 2;       // 5
+  NearestNeighborBackend nearest_neighbors = 3;
+}
+
+message CentralizedOptions {
+  optional int32 min_steps = 1;             // 20
+  optional int32 max_steps = 2;             // 100
+  optional double robot_min_distance = 3;   // 5
+}
+
+message UnlabeledOptions {
+  optional double select_penalty = 1;       // 0.8
+  optional double robot_min_distance = 2;   // 4
+}
+
+message DiscreteOptions {}
+
+message TampOptions {
+  // new (JETAI'16) | smap | one
+  optional string mode = 1;
+  optional string fast_downward = 2;        // path to fast-downward.py (else $LE_FAST_DOWNWARD, /opt/fast-downward)
+  optional string search_alias = 3;         // seq-opt-fdss-1
+  optional string domain_file = 4;          // PDDL domain (default data/tamp/domain.pddl)
+}

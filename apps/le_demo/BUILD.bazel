@@ -1,0 +1,34 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "le_demo",
+    srcs = ["main.cpp"],
+    data = [
+        "//:configs",
+        "//:data",
+    ],
+    defines = select({
+        "//:rerun_enabled": ["LE_WITH_RERUN"],
+        "//conditions:default": [],
+    }),
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/abstraction",
+        "//le_planners/io",
+        "//le_planners/planners",
+        "//le_planners/planning",
+        "//le_planners/planning:searches",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/robots",
+        "//le_planners/tamp",
+        "@gflags",
+        "@glog",
+        "@protobuf",
+    ] + select({
+        "//:rerun_enabled": ["//le_planners/viz"],
+        "//conditions:default": [],
+    }) + select({
+        "//:bullet_enabled": ["//le_planners/robots:bullet_car"],
+        "//conditions:default": [],
+    }),
+)

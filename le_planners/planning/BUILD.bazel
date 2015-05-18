@@ -1,0 +1,64 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:defs.bzl", "le_component_library")
+
+cc_library(
+    name = "planning",
+    srcs = ["planner.cpp"],
+    hdrs = [
+        "planner.hpp",
+        "search.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/core",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/robots:vehicle",
+        "//le_planners/scene",
+    ],
+)
+
+# One self-registering library per multi-agent search.
+le_component_library(
+    name = "coop_astar_search",
+    srcs = ["coop_astar_search.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":planning",
+        "//le_planners/proto:config_cc_proto",
+        "@glog",
+    ],
+)
+
+le_component_library(
+    name = "sipp_search",
+    srcs = ["sipp_search.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":planning",
+        "//le_planners/proto:config_cc_proto",
+        "@glog",
+    ],
+)
+
+le_component_library(
+    name = "pas_search",
+    srcs = ["pas_search.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":planning",
+        "//le_planners/proto:config_cc_proto",
+        "//third_party/pas",
+        "@glog",
+    ],
+)
+
+cc_library(
+    name = "searches",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":coop_astar_search",
+        ":pas_search",
+        ":sipp_search",
+    ],
+)

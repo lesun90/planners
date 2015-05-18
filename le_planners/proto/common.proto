@@ -1,0 +1,41 @@
+// Shared configuration types.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "google/protobuf/any.proto";
+
+message Vec2 {
+  double x = 1;
+  double y = 2;
+}
+
+// Circle: goal region or waypoint (centre + radius).
+message Disc {
+  double x = 1;
+  double y = 2;
+  double radius = 3;
+}
+
+// Reproducibility: the same seed gives the same run. The iteration limit is
+// deterministic; the time limit is not (where it cuts depends on machine speed).
+message Termination {
+  optional int64 max_iterations = 1;   // default: unlimited
+  optional double max_seconds = 2;     // default: 60; ignored when deterministic
+  optional bool deterministic = 3;     // ignore max_seconds (needs max_iterations)
+}
+
+// Nearest-neighbour index of the tree planners and the PRM. Both return
+// identical answers; only the speed differs.
+enum NearestNeighborBackend {
+  NN_GNAT = 0;    // default
+  NN_LINEAR = 1;  // reference / debugging
+}
+
+// Selects a registered component and carries its own options message, e.g.
+//   planner { type: "rrt"  options { [type.googleapis.com/le_planners.config.RrtOptions] { goal_bias: 0.1 } } }
+// Omit `options` to use the component's defaults.
+message ComponentConfig {
+  string type = 1;
+  google.protobuf.Any options = 2;
+}
