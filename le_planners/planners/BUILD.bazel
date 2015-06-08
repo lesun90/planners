@@ -1,0 +1,76 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:defs.bzl", "le_component_library")
+
+cc_library(
+    name = "common",
+    srcs = ["common.cpp"],
+    hdrs = ["common.hpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/abstraction:abstraction_base",
+        "//le_planners/algo",
+        "//le_planners/planning",
+        "//le_planners/proto:config_cc_proto",
+        "@glog",
+    ],
+)
+
+# One self-registering library per planner (one algorithm per file).
+[le_component_library(
+    name = name,
+    srcs = [name + ".cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":common",
+        "//le_planners/algo",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/robots",
+        "@glog",
+    ],
+) for name in [
+    "rrt_planner",
+    "eplanner",
+    "follow_planner",
+    "coop_planner",
+    "coord_planner",
+    "priority_planner",
+    "priority_rrt_planner",
+    "centralized_planner",
+    "gplanner",
+    "discrete_planner",
+]]
+
+# TAMP needs fast-downward at runtime: --//:with_fast_downward
+le_component_library(
+    name = "tamp_planner",
+    srcs = ["tamp_planner.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":common",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/tamp",
+        "@glog",
+    ],
+)
+
+# Every built-in planner, for apps.
+cc_library(
+    name = "planners",
+    visibility = ["//visibility:public"],
+    deps = [
+        ":centralized_planner",
+        ":coop_planner",
+        ":coord_planner",
+        ":discrete_planner",
+        ":eplanner",
+        ":follow_planner",
+        ":gplanner",
+        ":priority_planner",
+        ":priority_rrt_planner",
+        ":rrt_planner",
+        "//le_planners/planners/example:straight_line_planner",
+    ] + select({
+        "//:fast_downward_enabled": [":tamp_planner"],
+        "//conditions:default": [],
+    }),
+)

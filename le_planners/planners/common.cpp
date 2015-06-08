@@ -1,0 +1,118 @@
+#include "le_planners/planners/common.hpp"
+
+#include <glog/logging.h>
+
+namespace le_planners::planners
+{
+    algo::Roadmap BuildRoadmap(const PlanningProblem& p, PlannerContext& ctx, const std::string& default_type)
+    {
+        const auto& c    = p.config.abstraction();
+        const auto  type = c.type().empty() ? default_type : c.type();
+        auto        abs  = AbstractionRegistry::Instance().Create(type, c.options());
+        auto        rm   = BuildRoadmapForScene(*abs, p.scene, ctx.rng, &ctx.metrics);
+        if(!ctx.listeners.Empty())
+            ctx.listeners.OnRoadmap(rm, type);
+        return rm;
+    }
+
+    algo::MultiAgentSearchFn BindSearch(const PlanningProblem& p, const algo::Roadmap& roadmap,
+                                        std::unique_ptr<MultiAgentSearch>& holder)
+    {
+        const auto& c    = p.config.search();
+        const auto  type = c.type().empty() ? std::string("coop_astar") : c.type();
+        holder           = SearchRegistry::Instance().Create(type, c.options());
+        LOG(INFO) << "multi-agent search: " << type;
+        return holder->Bind(roadmap);
+    }
+
+    Agents MakeAgents(PlanningProblem& p, const algo::Roadmap& roadmap, const algo::AgentOptions& opt)
+    {
+        Agents agents;
+        agents.reserve(p.vehicles.size());
+        for(std::size_t r = 0; r < p.vehicles.size(); ++r)
+            agents.emplace_back(*p.vehicles[r], roadmap, static_cast<int>(r), p.scene.goals[r], opt);
+        return agents;
+    }
+
+    algo::TreeObserver TreeEdges(PlannerContext& ctx, const int robot)
+    {
+        algo::TreeObserver obs;
+        if(ctx.listeners.Empty())
+            return obs;  // nothing to do: no per-vertex work at all
+        obs.on_vertex_added = [&ctx, robot](const algo::Tree& t, const int vid)
+        {
+            const int parent = t[vid].parent;
+            if(parent >= 0)
+                ctx.listeners.OnTreeEdge(robot, algo::XY(t[parent].cfg), algo::XY(t[vid].cfg));
+        };
+        return obs;
+    }
+
+    algo::TeamObserver TeamEdges(PlannerContext& ctx)
+    {
+        algo::TeamObserver obs;
+        if(ctx.listeners.Empty())
+            return obs;
+        obs.on_vertex_added = [&ctx](const algo::TeamTree& t, const int vid)
+        {
+            const int parent = t[vid].parent;
+            if(parent < 0)
+                return;
+            for(std::size_t r = 0; r < t[vid].cfgs.size(); ++r)
+                ctx.listeners.OnTreeEdge(static_cast<int>(r), algo::XY(t[parent].cfgs[r]), algo::XY(t[vid].cfgs[r]));
+        };
+        return obs;
+    }
+
+    PlannerResult Finish(const std::string& name, const PlanStatus status, algo::TeamSolution solution,
+                         PlanningProblem& p, PlannerContext& ctx, const std::chrono::steady_clock::time_point start)
+    {
+        PlannerResult r;
+        r.planner  = name;
+        r.status   = status;
+        r.solution = std::move(solution);
+        r.seconds  = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        ctx.metrics.Set("TotalRunTime", r.seconds);
+        ctx.metrics.Set("NrRobots", static_cast<double>(p.vehicles.size()));
+        if(status == PlanStatus::kSolved)
+            ctx.metrics.Set("AvgPathLength", r.solution.AveragePathLength());
+        r.metrics = ctx.metrics;
+        if(!ctx.listeners.Empty())
+            ctx.listeners.OnFinish(r, p.VehiclePointers());
+        return r;
+    }
+
+    algo::ExtendParams ToExtend(const config::ExtendOptions& o, algo::ExtendParams d)
+    {
+        if(o.has_min_steps())
+            d.min_steps = o.min_steps();
+        if(o.has_max_steps())
+            d.max_steps = o.max_steps();
+        if(o.has_prob_steer())
+            d.prob_steer = o.prob_steer();
+        if(o.has_reach_tolerance())
+            d.reach_tol = o.reach_tolerance();
+        return d;
+    }
+
+    void RequireRobots(const PlanningProblem& p, const std::string& planner, const bool exactly_one)
+    {
+        if(p.vehicles.empty())
+            throw ConfigError(planner + ": the scene has no robots");
+        if(exactly_one && p.vehicles.size() != 1)
+            throw ConfigError(planner + " plans for exactly one robot (scene has " + std::to_string(p.vehicles.size()) + ")");
+    }
+
+    algo::TeamSolution OneRobot(algo::Trajectory t)
+    {
+        algo::TeamSolution s;
+        s.robots.push_back(std::move(t));
+        return s;
+    }
+
+    void WireMetrics(PlanningProblem& p, PlannerContext& ctx)
+    {
+        for(auto& v : p.vehicles)
+            v->metrics = &ctx.metrics;
+    }
+}
