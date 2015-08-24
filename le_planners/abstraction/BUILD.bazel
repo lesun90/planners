@@ -1,0 +1,31 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+load("//bazel:defs.bzl", "le_component_library")
+
+cc_library(
+    name = "abstraction_base",
+    srcs = ["abstraction.cpp"],
+    hdrs = ["abstraction.hpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/core",
+        "//le_planners/geometry",
+        "//le_planners/scene",
+        "@glog",
+    ],
+)
+
+le_component_library(
+    name = "abstraction",
+    srcs = [
+        "prm_abstraction.cpp",
+        "tri_abstraction.cpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":abstraction_base",
+        "//le_planners/proto:config_cc_proto",
+        "//le_planners/robots",
+        "@glog",
+    ],
+)

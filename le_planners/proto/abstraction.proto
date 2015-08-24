@@ -1,0 +1,27 @@
+// Roadmap / decomposition options.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+
+message TriAbstractionOptions {
+  optional bool conforming_delaunay = 1;    // true
+  optional double min_angle_deg = 2;        // 20
+  optional double max_area = 3;             // 100
+  optional double min_valid_area = 4;       // 2.5
+  optional double clearance_exponent = 5;   // 5; 1 = the ICAPS'17 setting
+}
+
+message PrmAbstractionOptions {
+  optional int32 num_neighbors = 1;         // 10
+  optional double min_edge = 2;             // 5
+  optional double max_edge = 3;             // 8
+  optional double seed_triangle_area = 4;   // 25
+  // Connectivity repair runs until every start/goal pair is connected, for at
+  // most max_repair_rounds rounds (deterministic). max_seconds is only a safety
+  // cap (unset: none); if it fires, the roadmap depends on machine speed.
+  optional double max_seconds = 5;          // unset: no wall-clock cap
+  optional int32 max_repair_rounds = 6;     // 1000
+  NearestNeighborBackend nearest_neighbors = 7;
+}
