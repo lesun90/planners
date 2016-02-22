@@ -1,0 +1,32 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+cc_library(
+    name = "tamp",
+    srcs = [
+        "classical_planner.cpp",
+        "decomposition.cpp",
+        "pddl.cpp",
+        "problem.cpp",
+        "tamp_planner.cpp",
+        "tamp_robot.cpp",
+    ],
+    hdrs = [
+        "action.hpp",
+        "classical_planner.hpp",
+        "decomposition.hpp",
+        "pddl.hpp",
+        "problem.hpp",
+        "tamp_planner.hpp",
+        "tamp_robot.hpp",
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/abstraction:abstraction_base",
+        "//le_planners/algo",
+        "//le_planners/core",
+        "//le_planners/geometry",
+        "//le_planners/io",
+        "//le_planners/scene",
+        "@glog",
+    ],
+)
