@@ -1,0 +1,13 @@
+// Multi-agent discrete search options.
+syntax = "proto3";
+
+package le_planners.config;
+
+message CoopAStarOptions {
+  optional int32 depth = 1;                         // 5 (planners' default search depth)
+  optional bool fallback_to_shortest_path = 2;      // true; false = the ICAPS'17 setting
+}
+
+message SippOptions {}
+
+message PushAndSwapOptions {}
