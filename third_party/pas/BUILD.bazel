@@ -1,0 +1,21 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# Push and Swap (Luna & Bekris, 2011), vendored. Built from plain vertex
+# positions and edges, independent of the rest of le_planners.
+cc_library(
+    name = "pas",
+    srcs = [
+        "Graph.cpp",
+        "Logger.cpp",
+        "PushAndSwap.cpp",
+    ],
+    hdrs = [
+        "Agent.hpp",
+        "Graph.hpp",
+        "Logger.hpp",
+        "PushAndSwap.hpp",
+    ],
+    copts = ["-w"],
+    visibility = ["//visibility:public"],
+    deps = ["@boost.graph"],
+)
