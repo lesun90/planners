@@ -1,0 +1,17 @@
+# proto-file: le_planners/proto/run_config.proto
+# proto-message: le_planners.config.RunConfig
+# Unlabelled planner: any robot may take any goal (experimental).
+#   bazel run //apps/le_demo -- --config=configs/gplanner.textproto --viz=connect
+
+name: "gplanner"
+seed: 1
+termination { max_seconds: 120 }
+
+scene {
+  multi_robot {
+    scene_file: "data/multi_robot/case1/case1.txt"
+    query_file: "data/multi_robot/case1/case1query0.txt"
+  }
+}
+
+planner { type: "gplanner" }
