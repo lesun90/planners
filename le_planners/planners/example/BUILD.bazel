@@ -1,0 +1,12 @@
+load("//bazel:defs.bzl", "le_component_library")
+
+le_component_library(
+    name = "straight_line_planner",
+    srcs = ["straight_line_planner.cpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/planners:common",
+        "//le_planners/proto:example_cc_proto",
+        "@glog",
+    ],
+)

@@ -1,0 +1,8 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+# Uses only //le_planners/algo: proves the algorithms are reusable outside le_planners.
+cc_binary(
+    name = "algo_standalone",
+    srcs = ["algo_standalone.cpp"],
+    deps = ["//le_planners/algo"],
+)

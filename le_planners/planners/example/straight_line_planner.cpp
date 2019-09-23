@@ -1,0 +1,62 @@
+// Example planner (docs/ADDING_A_PLANNER.md): steer straight at the goal and
+// stop at the first collision. Not a serious planner; it shows the plumbing.
+#include "le_planners/planners/common.hpp"
+#include "le_planners/proto/example.pb.h"
+
+#include <glog/logging.h>
+
+namespace le_planners::planners
+{
+    class StraightLinePlanner : public Planner
+    {
+    public:
+        explicit StraightLinePlanner(const google::protobuf::Any& options)
+        {
+            config::StraightLineOptions defaults;
+            defaults.set_max_steps(2000);
+            opt_ = ResolveOptions(options, defaults);
+        }
+
+        PlannerResult Solve(PlanningProblem& p, PlannerContext& ctx) override
+        {
+            RequireRobots(p, "straight_line", /*exactly_one=*/true);
+            WireMetrics(p, ctx);
+            const auto  start = std::chrono::steady_clock::now();
+            Vehicle&    v     = *p.vehicles[0];
+            const Disc& goal  = p.scene.goals[0];
+
+            algo::Trajectory traj;
+            traj.states.push_back(v.GetState());
+            traj.cfgs.push_back(v.GetCfg());
+            v.StartSteerToStop(ctx.rng);
+            PlanStatus status = PlanStatus::kNotSolved;
+            for(int i = 0; i < opt_.max_steps(); ++i)
+            {
+                const Point2 prev = algo::XY(v.GetCfg());
+                v.SteerToStop(goal.Center(), ctx.rng);
+                v.SimulateOneStep(ctx.rng);
+                if(!v.IsStateValid())
+                {
+                    status = PlanStatus::kFailed;
+                    break;
+                }
+                traj.states.push_back(v.GetState());
+                traj.cfgs.push_back(v.GetCfg());
+                if(!ctx.listeners.Empty())
+                    ctx.listeners.OnTreeEdge(0, prev, algo::XY(v.GetCfg()));
+                if(algo::PointDistance(algo::XY(v.GetCfg()), goal.Center()) < goal.radius)
+                {
+                    status = PlanStatus::kSolved;
+                    break;
+                }
+            }
+            LOG(INFO) << "straight_line: " << traj.cfgs.size() << " steps";
+            return Finish("straight_line", status, OneRobot(std::move(traj)), p, ctx, start);
+        }
+
+    private:
+        config::StraightLineOptions opt_;
+    };
+}
+
+LE_REGISTER_PLANNER(le_planners::planners::StraightLinePlanner, "straight_line", "Steer straight at the goal (example from docs)")
