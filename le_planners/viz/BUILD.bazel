@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+# Optional Rerun visualisation (--//:with_rerun). The core never depends on it.
+cc_library(
+    name = "viz",
+    srcs = ["rerun_listener.cpp"],
+    hdrs = ["rerun_listener.hpp"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/planning",
+        "@glog",
+        "@rerun_sdk",
+    ],
+)
