@@ -1,0 +1,45 @@
+# docker compose -f docker/compose.yaml run --rm dev        (shell with Bazel)
+# docker compose -f docker/compose.yaml run --rm demo --config=configs/rrt.textproto --viz=save
+name: le_planners
+
+x-common: &common
+  extra_hosts:
+    - "host.docker.internal:host-gateway"   # reach the Rerun viewer on the host (Linux)
+  environment:
+    LE_RERUN_ADDR: ${LE_RERUN_ADDR:-host.docker.internal:9876}
+  volumes:
+    - ../out:/workspace/out
+
+services:
+  dev:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: dev
+      args:
+        USER_UID: ${USER_UID:-1000}
+        USER_GID: ${USER_GID:-1000}
+    image: le_planners:dev
+    volumes:
+      - ..:/workspace
+      - bazel-cache:/home/dev/.cache
+    working_dir: /workspace
+    command: bash
+
+  demo:
+    <<: *common
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile
+      target: runtime
+    image: le_planners:runtime
+
+  # docker compose -f docker/compose.yaml run --rm bench --bench=benchmarks/smoke.textproto
+  bench:
+    <<: *common
+    image: le_planners:runtime
+    entrypoint: ["le_bench"]
+
+volumes:
+  bazel-cache:

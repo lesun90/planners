@@ -1,0 +1,20 @@
+{
+  "name": "le_planners",
+  "dockerComposeFile": ["../docker/compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/workspace",
+  "remoteUser": "dev",
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "llvm-vs-code-extensions.vscode-clangd",
+        "BazelBuild.vscode-bazel",
+        "zxh404.vscode-proto3"
+      ],
+      "settings": {
+        "clangd.arguments": ["--compile-commands-dir=/workspace", "--header-insertion=never"]
+      }
+    }
+  },
+  "postCreateCommand": "bazel run @hedron_compile_commands//:refresh_all || true"
+}
