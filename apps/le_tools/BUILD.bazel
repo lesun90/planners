@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "le_tools",
+    srcs = ["main.cpp"],
+    data = ["//:data"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/io",
+        "@gflags",
+        "@glog",
+    ],
+)
