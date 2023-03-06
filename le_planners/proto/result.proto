@@ -1,0 +1,19 @@
+// What one planner run produced, as written by `le_demo --result=<file>`.
+// le_bench reads these to build its tables.
+syntax = "proto3";
+
+package le_planners.config;
+
+message RunResult {
+  string planner = 1;
+  string status = 2;            // solved | not_solved | invalid_start | failed
+  uint64 seed = 3;
+  double seconds = 4;           // planner wall time, including its roadmap
+  int64 iterations = 5;         // iteration checks made by the run
+  string stop_reason = 6;       // none | iterations | time | requested
+  string fingerprint = 7;       // hash of every output state (see Fingerprint())
+  int32 num_robots = 8;
+  double path_length = 9;       // sum over robots of the solution path length
+  int64 solution_steps = 10;    // longest robot trajectory, in steps
+  map<string, double> metrics = 11;
+}
