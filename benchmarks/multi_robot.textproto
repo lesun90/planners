@@ -1,0 +1,40 @@
+# proto-file: le_planners/proto/bench.proto
+# proto-message: le_planners.config.BenchConfig
+# The multi-robot planners on the same queries and seeds. Every planner gets
+# the same scene, robots, time limit and seeds; only the planner (and the
+# components it needs) differ.
+#   bazel run -c opt //apps/le_bench -- --bench=benchmarks/multi_robot.textproto
+# gplanner is left out: it solves a different (unlabelled) problem.
+# Long: 5 planners x 4 scenes x 10 seeds, up to 120 s each. Try a subset first:
+#   ... --planners=coop,coord --seeds=3
+
+name: "multi_robot"
+seeds { first: 1 count: 10 }
+termination { max_seconds: 120 }
+
+planners { label: "coop" config: "configs/coop.textproto" }
+planners {
+  label: "coop_sipp"
+  config: "configs/coop.textproto"
+  search { type: "sipp" }
+}
+planners { label: "coord" config: "configs/coord.textproto" }
+planners { label: "priority" config: "configs/priority.textproto" }
+planners { label: "priority_rrt" config: "configs/priority_rrt.textproto" }
+
+scenes {
+  label: "case1_q0"
+  scene { multi_robot { scene_file: "data/multi_robot/case1/case1.txt" query_file: "data/multi_robot/case1/case1query0.txt" } }
+}
+scenes {
+  label: "case1_q1"
+  scene { multi_robot { scene_file: "data/multi_robot/case1/case1.txt" query_file: "data/multi_robot/case1/case1query1.txt" } }
+}
+scenes {
+  label: "case2_q0"
+  scene { multi_robot { scene_file: "data/multi_robot/case2/case2.txt" query_file: "data/multi_robot/case2/case2query0.txt" } }
+}
+scenes {
+  label: "sceneA_q0"
+  scene { multi_robot { scene_file: "data/multi_robot/sceneA/sceneA.txt" query_file: "data/multi_robot/sceneA/sceneAquery0.txt" } }
+}

@@ -1,0 +1,22 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "le_bench",
+    srcs = ["main.cpp"],
+    data = [
+        "//:benchmarks",
+        "//:configs",
+        "//:data",
+        "//apps/le_demo",  # each run is a separate le_demo process
+    ],
+    visibility = ["//visibility:public"],
+    deps = [
+        "//le_planners/bench",
+        "//le_planners/core",
+        "//le_planners/io",
+        "@bazel_tools//tools/cpp/runfiles",
+        "@gflags",
+        "@glog",
+        "@protobuf",
+    ],
+)

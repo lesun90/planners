@@ -1,0 +1,30 @@
+load("@rules_cc//cc:defs.bzl", "cc_library")
+
+package(default_visibility = ["//visibility:public"])
+
+# Statistics only: standard library, testable on its own.
+cc_library(
+    name = "stats",
+    hdrs = ["stats.hpp"],
+)
+
+cc_library(
+    name = "bench",
+    srcs = [
+        "plan.cpp",
+        "report.cpp",
+        "runner.cpp",
+    ],
+    hdrs = [
+        "plan.hpp",
+        "report.hpp",
+        "runner.hpp",
+    ],
+    deps = [
+        ":stats",
+        "//le_planners/core",
+        "//le_planners/io",
+        "//le_planners/proto:config_cc_proto",
+        "@protobuf",
+    ],
+)
