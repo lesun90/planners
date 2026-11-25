@@ -155,7 +155,45 @@ The code has these behaviours. Each one has a `Note:` comment in the code. Exami
 | `le_planners/tamp/tamp_planner.cpp` | A pick-up target can use the object polygon at its initial pose. | Use the current pose of the object? |
 | `gplanner` | This planner is experimental. It solves a different problem: any robot can go to any goal. | Validate it before you compare it with other planners. |
 
-## 7. Decisions for the owner
+## 7. Planned work: AI support (MCP)
+
+Goal: an AI assistant can make, build, run and compare new planners.
+Start this work after the build and the tests pass (section 3). Do the steps in this sequence.
+
+1. **Instructions for AI assistants.**
+   - Write `CLAUDE.md` from `CONTRIBUTING.md`. Include the build and test commands. Tell the assistant to read this document first.
+   - Write an "add a planner" skill from `docs/ADDING_A_PLANNER.md`. The skill makes the planner file, the options message, the config and the test.
+2. **Output that a program can read.**
+   - `le_demo --list_components --json`: write the registry and the default options of each component.
+   - `le_demo --dump=<file>`: write the tree and the solution to a file.
+   - `le_demo` and `le_bench` also write their results as JSON.
+   - `le_bench` adds a pairwise significance test (Mann-Whitney) to the summary.
+3. **MCP server** in `le_planners/mcp/`.
+   - Use Python and the official `mcp` SDK. Put one tool in each file.
+   - The server is a thin wrapper. It calls `bazel`, `le_demo` and `le_bench`. Do not change the C++ core for MCP.
+   - The server runs in the `dev` container (`docker compose run --rm mcp`).
+
+   | Tool | Input | Output |
+   |---|---|---|
+   | `list_components` | none | Planners, robots, abstractions, searches, and their default options |
+   | `describe_options` | component name | The options message from the `.proto` file |
+   | `validate_config` | config text | OK, or errors with line numbers |
+   | `build` | target | OK, or compiler errors as file, line, message |
+   | `test` | target pattern | Pass or fail for each test, with the failure output |
+   | `run_planner` | config, seed, budget | Run result, fingerprint and run ID |
+   | `render` | run ID | PNG of the scene, roadmap, tree and solution |
+   | `benchmark` | planners, scenes, seeds, budget | Summary and significance test |
+   | `replay` | run ID | The same fingerprint, or a difference |
+
+   - Resources: `docs/`, the papers, the scene files and `CONTRIBUTING.md`.
+   - Prompts: `new_planner(idea)` and `improve_planner(name, benchmark)`.
+4. **Discovery loop** (research). The assistant proposes a planner variant. The harness benchmarks it and keeps the best variants.
+   - Use different scenes to tune and to test. This prevents overfitting.
+   - Give each proposal a fixed budget. Run everything in Docker, with the time limit and the watchdog.
+
+Status: planned. No part is written.
+
+## 8. Decisions for the owner
 
 - **Git history.** Done. `main` has one commit for each feature and paper, from 2015. The old branches are deleted.
 - **Paper PDFs.** Kept in `docs/papers` (16 MB).
