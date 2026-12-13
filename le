@@ -4,7 +4,9 @@
   ./le run CONFIG.conf [options] [field=value ...]         build what changed, then run
   ./le run CONFIG.conf --viz                               ... and watch it in the browser
   ./le run PLANNER SCENE.conf ...                          a planner on a scene-only config
-  ./le view out/NAME.rrd                                   show a recording in the browser
+  ./le runs                                                the saved runs (out/runs/)
+  ./le view NAME | FILE.rrd                                show a saved run in the browser
+  ./le again NAME [--until N] [field=value ...]            run a saved run again, exactly
   ./le list | ./le describe NAME                           planners and components | the fields of one
   ./le build [TARGETS] | ./le test [TARGETS]               Bazel build | tests (default //...)
   ./le shell                                               a shell in the workspace container
@@ -32,6 +34,7 @@ ROOT = Path(__file__).resolve().parent
 COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker" / "compose.yaml")]
 PORT = os.environ.get("LE_VIZ_PORT", "9090")
 TTY = sys.stdin.isatty() and sys.stdout.isatty()
+SAVED = ROOT / "out" / "runs"  # every run's config, result and recording (scripts/le_launch.py)
 NO_DOCKER = "le: Docker is not installed. Install Docker (https://docs.docker.com/get-docker/), then retry."
 
 RUN_HELP = """\
@@ -66,6 +69,9 @@ the page; once all is shown, Ctrl-C closes the page.
 
 The planners' LOG(INFO) and LOG(ERROR) messages show in the terminal and, with
 --viz, in the page's Log panel at their time. --no-log turns LOG(INFO) off.
+
+Every run is saved in out/runs/<name>/ (config, result, command; with --viz,
+the recording): ./le view NAME shows it, ./le again NAME runs it again.
 Exit code: 0 solved, 2 not solved, 1 error.
 """
 
@@ -197,7 +203,7 @@ def run_parser():
     out = p.add_argument_group("output")
     out.add_argument("--viz", choices=["none", "web", "save"], default="none",
                      help="web (or --viz alone): a live page at http://localhost:%s/<name>/; "
-                          "save: record out/<name>.rrd" % PORT)
+                          "save: record out/runs/<name>/recording.rrd, show no page" % PORT)
     out.add_argument("--pause-at", type=int, metavar="N",
                      help="pause after N iterations (0: before the first); go on with the page's control bar "
                           "(implies --viz)")
@@ -237,9 +243,10 @@ def le_demo_args(a, config: str):
     return d + a.sets + a.changes
 
 
-def cmd_run(argv) -> int:
+def cmd_run(argv, title=None) -> int:
     p = run_parser()
     a = p.parse_intermixed_args(bare_flags_to_default(argv))
+    a.title = title
     words = [w for w in a.words if "=" not in w]
     a.changes = [w for w in a.words if "=" in w]
     for c in a.sets:
@@ -255,32 +262,123 @@ def cmd_run(argv) -> int:
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", a.name or (f"{a.planner}_{config.stem}" if a.planner else config.stem))
     token = "le-" + uuid.uuid4().hex[:12]
     viz = "none" if a.print_config else ("web" if a.pause_at is not None else a.viz)
+    title = a.title or shlex.join(["./le", "run", *argv])
     launch = ["python3", "scripts/le_launch.py", "run", "--name", name, "--viz", viz, "--token", token,
-              "--title=" + shlex.join(["./le", "run", *argv])] + (["--no-build"] if a.no_build else [])
+              "--title=" + title] + (["--no-build"] if a.no_build else []) + (["--print-only"] if a.print_config else [])
     return exec_in_workspace(launch + ["--"] + le_demo_args(a, in_checkout(config, name)), token)
 
 
+def saved_run(name: str) -> Path:
+    d = SAVED / name
+    if not (d / "config.conf").is_file():
+        known = sorted(p.name for p in SAVED.glob("*") if (p / "config.conf").is_file()) if SAVED.is_dir() else []
+        sys.exit(f"le: no saved run '{name}'." + (f" Saved runs: {', '.join(known)}" if known else
+                                                    " Every ./le run saves one in out/runs/."))
+    return d
+
+
+def read_result(d: Path) -> dict:
+    """The fields of out/runs/NAME/result.txt (RunResult, text format) that ./le needs."""
+    out = {}
+    path = d / "result.txt"
+    if path.is_file():
+        for line in path.read_text().splitlines():
+            m = re.match(r'^(\w+): "?([^"]*)"?$', line.strip())
+            if m:
+                out[m.group(1)] = m.group(2)
+    return out
+
+
+def cmd_runs(argv) -> int:
+    """Lists the saved runs, the newest first."""
+    runs = sorted((p for p in SAVED.glob("*") if (p / "config.conf").is_file()),
+                  key=lambda p: p.stat().st_mtime, reverse=True) if SAVED.is_dir() else []
+    if not runs:
+        print("No saved run. Every ./le run saves one in out/runs/.")
+        return 0
+    print(f"{'NAME':24} {'STATUS':11} {'SECONDS':>8} {'ITER':>7} RECORDING  COMMAND")
+    for d in runs:
+        r = read_result(d)
+        cmd = (d / "command.txt").read_text().strip() if (d / "command.txt").is_file() else ""
+        print(f"{d.name:24} {r.get('status', 'running?'):11} {float(r.get('seconds', 0)):8.2f} "
+              f"{r.get('iterations', ''):>7} {'yes' if (d / 'recording.rrd').is_file() else '-':10} {cmd}")
+    return 0
+
+
+def cmd_again(argv) -> int:
+    """Runs a saved run again: the same config and seed, stopped at the same iteration."""
+    p = argparse.ArgumentParser(prog="le again", usage="le again NAME [options] [field=value ...]",
+                                description="Run a saved run (out/runs/NAME/) again. Without changes, the run is "
+                                            "the same, iteration for iteration: same config, same seed, and "
+                                            "the same number of iterations, without the time limit. With "
+                                            "field=value changes, it keeps the seed and the time limit.")
+    p.add_argument("name")
+    p.add_argument("--until", type=int, metavar="N", help="stop after iteration N")
+    p.add_argument("--viz", choices=["none", "web", "save"], default="web", help="default: web")
+    p.add_argument("--pause-at", type=int, metavar="N", help="pause after N iterations")
+    p.add_argument("--no-log", action="store_true")
+    p.add_argument("--as", dest="as_name", metavar="NAME", help="save the new run under this name "
+                                                                 "(default: NAME-again)")
+    a, changes = p.parse_known_args(argv)
+    bad = [c for c in changes if "=" not in c]
+    if bad:
+        p.error("unexpected: " + " ".join(bad))
+    d = saved_run(a.name)
+    result = read_result(d)
+    if not result:
+        sys.exit(f"le: out/runs/{a.name}/ has no result: the run did not finish.")
+    # Iterations to replay: a run stopped by its time limit or Ctrl-C ran one
+    # iteration check more than it finished (TerminationReport::ReplayMaxIterations).
+    iterations = int(result.get("iterations", "0"))
+    if result.get("stop_reason") in ("time", "requested"):
+        iterations -= 1
+    flags = ["--seed", result.get("seed", "1")]
+    if a.until is not None:
+        flags += ["--max-iterations", str(a.until), "--deterministic"]
+    elif not changes:
+        flags += ["--max-iterations", str(iterations), "--deterministic"]
+    flags += ["--viz", a.viz] + (["--pause-at", str(a.pause_at)] if a.pause_at is not None else [])
+    flags += ["--no-log"] if a.no_log else []
+    # A copy: the new run's out/runs/ folder must not be the one it reads.
+    config = ROOT / "out" / ".le" / f"again_{a.name}.conf"
+    config.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(d / "config.conf", config)
+    words = [str(config.relative_to(ROOT)), "--name", a.as_name or f"{a.name}-again", *flags, *changes]
+    print("le: " + shlex.join(["./le", "run", *words]), file=sys.stderr)
+    return cmd_run(words, title=shlex.join(["./le", "again", *argv]))
+
+
 def cmd_view(argv) -> int:
-    p = argparse.ArgumentParser(prog="le view", description="Show a recording (out/NAME.rrd) in the browser.")
-    p.add_argument("file")
-    p.add_argument("--name", help="name for the link (default: the file name)")
+    p = argparse.ArgumentParser(prog="le view", description="Show a saved run (./le runs) or a recording (.rrd) "
+                                                            "in the browser.")
+    p.add_argument("file", metavar="NAME|FILE.rrd")
+    p.add_argument("--name", help="name for the link (default: the run's or the file's name)")
     a = p.parse_args(argv)
     path = Path(a.file).resolve()
     if not path.is_file():
-        sys.exit(f"le: no file {a.file}")
-    name = a.name or path.stem
+        d = SAVED / a.file
+        if (d / "recording.rrd").is_file():
+            path = d / "recording.rrd"
+        elif d.is_dir():
+            sys.exit(f"le: the run {a.file} has no recording: run it with --viz, or ./le again {a.file}")
+        else:
+            sys.exit(f"le: no saved run or file '{a.file}' (./le runs lists the saved runs)")
+    name = a.name or (path.parent.name if path.name == "recording.rrd" else path.stem)
     token = "le-" + uuid.uuid4().hex[:12]
     return exec_in_workspace(["python3", "scripts/le_launch.py", "view", "--name", name, "--token", token,
                               in_checkout(path, name)], token)
 
 
 def le_demo(*flags) -> int:
-    return exec_in_workspace(["python3", "scripts/le_launch.py", "run", "--name", "info", "--", *flags])
+    return exec_in_workspace(["python3", "scripts/le_launch.py", "run", "--name", "info", "--print-only", "--",
+                              *flags])
 
 
 COMMANDS = {
     "run": cmd_run,
+    "runs": cmd_runs,
     "view": cmd_view,
+    "again": cmd_again,
     "list": lambda argv: le_demo("--list"),
     "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),
     "build": lambda argv: exec_in_workspace(["bazel", "build", "--config=release", *(argv or ["//..."])]),

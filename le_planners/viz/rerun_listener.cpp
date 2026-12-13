@@ -321,8 +321,16 @@ namespace le_planners::viz
                       : opt.mode == "connect" ? live.connect_tcp(ResolveAddress(opt.address))
                                               : Save(live, opt.save_path));
                 streams_.Add(std::move(live));
+                if(opt.mode != "save" && !opt.also_save.empty())
+                {
+                    // A second stream with the same ids: the file holds the same recording.
+                    rerun::RecordingStream file(app_id, opt.recording_id);
+                    Check(Save(file, opt.also_save));
+                    streams_.Add(std::move(file));
+                }
                 LOG(INFO) << "rerun: " << opt.mode << (opt.mode == "connect" ? " " + opt.address : "")
-                          << (opt.mode == "save" ? " " + opt.save_path : "");
+                          << (opt.mode == "save" ? " " + opt.save_path : "")
+                          << (opt.also_save.empty() || opt.mode == "save" ? "" : ", recording " + opt.also_save);
                 const auto start = std::chrono::steady_clock::now();
                 clock_           = opt.clock ? opt.clock : [start]
                 {

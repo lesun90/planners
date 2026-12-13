@@ -37,6 +37,7 @@ namespace le_planners::viz
         std::string             mode = "none";                    // none | spawn | connect | save
         std::string             address;                          // connect (default: $LE_RERUN_ADDR or 127.0.0.1:9876)
         std::string             save_path = "out/le_planners.rrd";  // save
+        std::string             also_save;                        // spawn, connect: also record to this file
         int                     tree_batch   = 5000;              // log new tree edges at the latest after this many
         double                  step_seconds = 0.05;              // pause per solution step when playing to a live viewer
         std::function<double()> clock;                            // seconds since the run started (default: since creation)

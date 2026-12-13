@@ -4,6 +4,9 @@
   le_launch.py run  --name N --viz web|save|none [--no-build] -- <le_demo flags>
   le_launch.py view --name N FILE.rrd
 
+Every run keeps its config, result and command in out/runs/<name>/ (with
+--viz, its recording too), for ./le view, ./le again and the gateway's list.
+
 With --viz web, it starts a Rerun viewer server for this run alone, registers
 it with the gateway (scripts/le_gateway.py), lays it out (scripts/le_blueprint.py),
 runs le_demo streaming to it, and keeps the link open after planning until
@@ -20,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import shutil
 import signal
 import socket
 import subprocess
@@ -32,6 +36,8 @@ from pathlib import Path
 RUNS = Path(os.environ.get("LE_VIZ_RUNS", "/tmp/le_viz/runs"))
 LOGS = RUNS.parent / "logs"
 CONTROL = RUNS.parent / "control"
+SAVED = Path("out/runs")  # the runs kept for ./le view and ./le again (relative to the checkout)
+KEEP = 50                 # saved runs kept; older ones are removed
 LE_DEMO = "bazel-bin/apps/le_demo/le_demo"
 QUIET_BAZEL = ["--config=release", "--ui_event_filters=-info,-debug,-stdout,-stderr", "--noshow_progress",
                "--show_result=0"]
@@ -160,22 +166,41 @@ def build() -> int:
     return code
 
 
+def run_dir(name: str) -> Path:
+    """A fresh out/runs/<name>/ for this run; removes the oldest saved runs past KEEP."""
+    d = SAVED / name
+    if d.exists():
+        shutil.rmtree(d)
+    d.mkdir(parents=True)
+    runs = sorted((p for p in SAVED.iterdir() if p.is_dir()), key=lambda p: p.stat().st_mtime)
+    for old in runs[:-KEEP]:
+        shutil.rmtree(old, ignore_errors=True)
+    return d
+
+
 def run(args) -> int:
     if not args.no_build and (code := build()) != 0:
         return code
     demo = [LE_DEMO, *args.demo]
-    if args.viz == "save":
-        demo += ["--viz=save", f"--viz_save=out/{args.name}.rrd"]
+    if args.print_only:
+        return subprocess.call(demo)
     if args.viz != "web":
+        saved = run_dir(args.name)
+        (saved / "command.txt").write_text(args.title + "\n")
+        demo += [f"--save_run={saved}"]
+        if args.viz == "save":
+            demo += ["--viz=save", f"--viz_save={saved}/recording.rrd"]
         code = subprocess.call(demo)
-        if args.viz == "save" and code in (0, 2):
-            print(f"recording: out/{args.name}.rrd  (show it with: ./le view out/{args.name}.rrd)")
+        if code in (0, 2):
+            print(f"saved:   {saved}/" + (f"  (show it with: ./le view {args.name})" if args.viz == "save" else ""))
         return code
 
     CONTROL.mkdir(parents=True, exist_ok=True)
     viewer = Viewer(args.name, args.title, token=args.token or "")
     control = CONTROL / f"{viewer.name}.sock"
-    viewer.register(control=str(control))
+    saved = run_dir(viewer.name)
+    (saved / "command.txt").write_text(args.title + "\n")
+    viewer.register(control=str(control), saved=str(saved))
     child = None
     try:
         recording = str(uuid.uuid4())
@@ -183,6 +208,7 @@ def run(args) -> int:
             print(f"le: the viewer keeps its default layout ({err})", file=sys.stderr)
         print(f"viewer:  {viewer.url}", flush=True)
         child = subprocess.Popen(demo + ["--viz=connect", f"--viz_addr=127.0.0.1:{viewer.sdk_port}",
+                                         f"--viz_record={saved}/recording.rrd", f"--save_run={saved}",
                                          f"--control={control}"],
                                  env={**os.environ, "LE_RERUN_APP_ID": APP_ID, "LE_RERUN_RECORDING_ID": recording,
                                       "LE_VIZ_PAGE": viewer.url})
@@ -193,7 +219,8 @@ def run(args) -> int:
         signal.signal(signal.SIGINT, on_signal)
         if code == 1:
             return code  # an error before planning: nothing to look at
-        print(f"\nfinished; the viewer stays open at {viewer.url}\nCtrl-C to quit.", flush=True)
+        print(f"\nfinished; the viewer stays open at {viewer.url}\nsaved:   {saved}/ (./le view {viewer.name}, "
+              f"./le again {viewer.name})\nCtrl-C to quit.", flush=True)
         wait_for_quit()
         return code
     except Quit:
@@ -244,6 +271,8 @@ def main() -> int:
     r.add_argument("--no-build", action="store_true")
     r.add_argument("--token", help="marks this process for ./le, which sends it Ctrl-C when there is no terminal")
     r.add_argument("--title", default="", help="the ./le command, shown in the gateway's list")
+    r.add_argument("--print-only", action="store_true", help="le_demo prints and exits (--list, --print_config): "
+                                                             "keep no run")
     r.add_argument("demo", nargs=argparse.REMAINDER, help="-- then le_demo flags")
     v = sub.add_parser("view")
     v.add_argument("--name")

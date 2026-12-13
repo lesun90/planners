@@ -7,6 +7,7 @@
 //   le_demo --config=configs/rrt.conf goal_bias=0.2 robot.car.max_velocity=6   (change fields)
 //   le_demo --list
 //   le_demo --describe=rrt                                     (fields of a planner or component)
+//   le_demo --config=configs/rrt.conf --save_run=out/runs/rrt  (keep the config and result of the run)
 #include "run_control.hpp"
 
 #include "le_planners/abstraction/abstraction.hpp"
@@ -30,6 +31,7 @@
 #include <atomic>
 #include <csignal>
 #include <cstdint>
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <iostream>
@@ -51,6 +53,7 @@ DEFINE_bool(deterministic, false,
 DEFINE_string(viz, "none", "Visualisation: none | spawn | connect | save");
 DEFINE_string(viz_addr, "", "Rerun viewer address for --viz=connect (default: $LE_RERUN_ADDR)");
 DEFINE_string(viz_save, "", "Output .rrd file for --viz=save (default: out/<planner>.rrd)");
+DEFINE_string(viz_record, "", "With --viz=connect or spawn: also record the run to this .rrd file");
 DEFINE_int32(viz_tree_batch, 5000, "Log the new tree edges at the latest every N vertices (else once per iteration)");
 DEFINE_double(viz_step_seconds, 0.05,
               "After planning, play the solution to a live viewer at this many seconds per step (0: at once)");
@@ -58,6 +61,7 @@ DEFINE_string(result, "", "Also write the run's result (le_planners.config.RunRe
 DEFINE_bool(list, false, "List registered planners, vehicles, abstractions and searches, then exit");
 DEFINE_string(describe, "", "Print the config message of a planner or component (see --list), then exit");
 DEFINE_bool(print_config, false, "Print the run configuration after the command-line changes, then exit");
+DEFINE_string(save_run, "", "Write the run's config (config.conf, with the seed) and result (result.txt) to this directory");
 DEFINE_int64(pause_at, -1, "Pause after this many iterations (0: before the first); needs --control to go on");
 DEFINE_string(control, "", "Unix socket for pause, step, continue and stop (the viewer page's control bar)");
 
@@ -264,6 +268,26 @@ namespace
             std::cout << text;
             return 0;
         }
+        const std::uint64_t seed = FLAGS_seed >= 0 ? static_cast<std::uint64_t>(FLAGS_seed) : (cfg.has_seed() ? cfg.seed() : 1);
+        if(!FLAGS_save_run.empty())
+        {
+            config::RunConfig saved = cfg;  // with the command line's seed and limits
+            saved.set_seed(seed);
+            if(FLAGS_time > 0)
+                saved.mutable_termination()->set_max_seconds(FLAGS_time);
+            if(FLAGS_max_iterations > 0)
+                saved.mutable_termination()->set_max_iterations(FLAGS_max_iterations);
+            if(FLAGS_deterministic)
+                saved.mutable_termination()->set_deterministic(true);
+            std::string text;
+            google::protobuf::TextFormat::PrintToString(saved, &text);
+            std::filesystem::create_directories(FLAGS_save_run);
+            std::ofstream out(FLAGS_save_run + "/config.conf");
+            out << "# proto-file: le_planners/proto/run_config.proto\n# proto-message: le_planners.config.RunConfig\n"
+                << "# The config of a run, with the changes, seed and limits of its command line.\n\n" << text;
+            if(!out)
+                throw ConfigError("cannot write " + FLAGS_save_run + "/config.conf");
+        }
         const std::string planner_type = io::PlannerName(cfg);
         if(planner_type.empty())
             throw ConfigError(FLAGS_config + " selects no planner: name one (./le run PLANNER " + FLAGS_config +
@@ -288,8 +312,7 @@ namespace
         }
         auto planner = Create<PlannerRegistry>("planner", Selection{planner_type, &planner_config});
 
-        PlannerContext      ctx;
-        const std::uint64_t seed = FLAGS_seed >= 0 ? static_cast<std::uint64_t>(FLAGS_seed) : (cfg.has_seed() ? cfg.seed() : 1);
+        PlannerContext ctx;
         ctx.rng.seed(seed);
         if(FLAGS_max_iterations > 0)
             ctx.termination.max_iterations = FLAGS_max_iterations;
@@ -325,6 +348,7 @@ namespace
         vo.mode         = FLAGS_viz;
         vo.address      = FLAGS_viz_addr;
         vo.save_path    = !FLAGS_viz_save.empty() ? FLAGS_viz_save : "out/" + planner_type + ".rrd";
+        vo.also_save    = FLAGS_viz_record;
         vo.tree_batch   = FLAGS_viz_tree_batch;
         vo.step_seconds = FLAGS_viz_step_seconds;
         vo.clock        = [&control] { return control.Seconds(); };
@@ -347,10 +371,17 @@ namespace
         control.SetPhase("playing");
 
         if(stop.reason == algo::StopReason::kTime || stop.reason == algo::StopReason::kRequested)
+        {
+            // A run saved by ./le (--save_run=out/runs/NAME) is replayed with ./le again NAME.
+            const std::string again =
+                FLAGS_save_run.empty()
+                    ? "le_demo --config=" + FLAGS_config + (FLAGS_planner.empty() ? "" : " --planner=" + FLAGS_planner) +
+                          " --seed=" + std::to_string(seed) +
+                          " --max_iterations=" + std::to_string(stop.ReplayMaxIterations()) + " --deterministic" + changes
+                    : "./le again " + std::filesystem::path(FLAGS_save_run).filename().string();
             LOG(WARNING) << "stopped by " << (stop.reason == algo::StopReason::kTime ? "the time limit" : "a stop request")
-                         << ", so this result depends on machine speed. To reproduce it exactly:\n  le_demo --config="
-                         << FLAGS_config << (FLAGS_planner.empty() ? "" : " --planner=" + FLAGS_planner) << " --seed=" << seed
-                         << " --max_iterations=" << stop.ReplayMaxIterations() << " --deterministic" << changes;
+                         << ", so this result depends on machine speed. To reproduce it exactly:\n  " << again;
+        }
 
         std::cout << "planner:     " << res.planner << "\nstatus:      " << ToString(res.status) << "\nseconds:     "
                   << res.seconds << "\nseed:        " << seed << "\niterations:  " << stop.ticks
@@ -360,6 +391,8 @@ namespace
             std::cout << "  " << std::left << std::setw(24) << k << v << "\n";
         if(!FLAGS_result.empty())
             WriteResult(FLAGS_result, res, seed, stop);
+        if(!FLAGS_save_run.empty())
+            WriteResult(FLAGS_save_run + "/result.txt", res, seed, stop);
 #ifdef LE_WITH_RERUN
         if(viz)
         {
