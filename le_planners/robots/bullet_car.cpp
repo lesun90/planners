@@ -233,7 +233,7 @@ namespace le_planners
     {
         const btVector3 o = world_->chassis->getWorldTransform().getOrigin();
         const btVector3 v = world_->chassis->getLinearVelocity();
-        // Note: the heading of the *velocity*, not of the chassis (docs/STATUS.md).
+        // Note: the heading of the *velocity*, not of the chassis.
         return {o[0], o[1], algo::AngleNormalize(std::atan2(v[1], v[0]), -kPi)};
     }
 
@@ -288,7 +288,7 @@ namespace le_planners
             force            = pid_vel_.Update(GetSpeed(), dt_);
             steer            = vnorm > algo::kEpsilon ? pid_steer_.Update(algo::VecFromToAngleCCW(u, v1), dt_) : 0;
         }
-        // Note: clamps to the absolute step value, then ApplyControl adds it (docs/STATUS.md).
+        // Note: clamps to the absolute step value, then ApplyControl adds it.
         if(steer - prev > max_steering_step_)
             steer = max_steering_step_;
         else if(prev - steer > max_steering_step_)

@@ -18,7 +18,7 @@ The research planners in le_planners come from these papers. Code comments cite 
 | [ICAPS17] | `le_planners/algo/cooperative_planner.hpp`, `le_planners/algo/robot_agent.hpp`, `le_planners/algo/coop_astar.hpp` | `coop` (`configs/coop.conf`); original scenes and settings in `configs/coop_icaps17.conf` and `data/multi_robot_icaps17/` |
 | [JAIR18] | the [ICAPS17] code, plus `le_planners/algo/sipp.hpp`, `le_planners/planning/pas_search.cpp` (Push and Swap), the PRM seeded per triangle (Algorithm 1), and the Bullet vehicle | `coop`, `coop_sipp`, `coop_pas`, `coop_bullet` |
 
-The baselines compared in [ICAPS17] and [JAIR18] are `rrt`, `centralized`, `priority` and `priority_rrt`. To rerun such comparisons, see [../BENCHMARKING.md](../BENCHMARKING.md).
+The baselines compared in [ICAPS17] and [JAIR18] are `rrt`, `centralized`, `priority` and `priority_rrt`. To rerun such comparisons, use `le_bench` with `benchmarks/multi_robot.conf` (see the main README).
 
 Not covered by a paper:
 - `coord`, coordinated expansion (<https://withduong.com/research/multi-mp/>).

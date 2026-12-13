@@ -1,6 +1,6 @@
 #pragma once
 // Planar workspace: bounds, obstacles, boundary walls, robot starts and goals.
-// Collision checks are exact 2-D polygon tests (docs/DECISIONS.md).
+// Collision checks are exact 2-D polygon tests.
 
 #include "le_planners/algo/types.hpp"
 #include "le_planners/geometry/grid.hpp"

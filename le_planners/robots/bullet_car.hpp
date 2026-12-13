@@ -2,7 +2,7 @@
 // Bullet raycast vehicle: the physics-based vehicle of [IROS14] and [JAIR18]
 // (docs/papers/README.md). Optional target,
 // built only with --//:with_bullet=true. State is serialised into a flat
-// vector so it can be stored by value in trees (docs/DECISIONS.md):
+// vector so it can be stored by value in trees:
 //   [ 0.. 2] chassis origin, [ 3.. 6] chassis rotation quaternion,
 //   [ 7.. 9] linear velocity, [10..12] angular velocity,
 //   then per wheel (4x): steering, rotation, delta rotation, suspension length,

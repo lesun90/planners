@@ -13,7 +13,7 @@ bazel_dep(name = "protobuf", version = "29.3")
 bazel_dep(name = "glog", version = "0.7.1")
 bazel_dep(name = "gflags", version = "2.2.2")
 bazel_dep(name = "googletest", version = "1.15.2", dev_dependency = True)
-# Header-only Boost.Graph for the vendored Push-and-Swap (see docs/DECISIONS.md).
+# Header-only Boost.Graph for the vendored Push-and-Swap.
 bazel_dep(name = "boost.graph", version = "1.83.0.bcr.1")
 
 # compile_commands.json for clangd / clang-tidy:  bazel run @hedron_compile_commands//:refresh_all

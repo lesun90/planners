@@ -23,7 +23,7 @@ namespace le_planners::algo
             .sample_tol  = 5,
             .goal_factor = 1.1,
         };
-        double reserve_clearance = 4;  // the RRT variant uses 5 (docs/STATUS.md)
+        double reserve_clearance = 4;  // the RRT variant uses 5
         double goal_clearance    = 5;
     };
 

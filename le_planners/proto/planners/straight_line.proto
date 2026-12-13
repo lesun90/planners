@@ -1,5 +1,6 @@
-// Config of the "straight_line" planner: the example of docs/ADDING_A_PLANNER.md,
-// which steers straight at the goal and stops at the first collision.
+// Config of the "straight_line" planner, the example of how to add a planner
+// (le_planners/planners/example/): it steers straight at the goal and stops at
+// the first collision.
 // Unset fields keep the defaults in the comments.
 syntax = "proto3";
 

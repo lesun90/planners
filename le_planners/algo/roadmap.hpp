@@ -139,7 +139,7 @@ namespace le_planners::algo
             if(RegionDistance(from, check_from) < min_clearance)
                 return !(RegionDistance(to, check_to) < min_clearance);
             const double cd = SegmentDistance(center(from), center(to), center(check_from), center(check_to));
-            return !(cd < 5);  // fixed minimum edge clearance (docs/STATUS.md)
+            return !(cd < 5);  // fixed minimum edge clearance
         }
 
     private:

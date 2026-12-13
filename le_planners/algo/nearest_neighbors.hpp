@@ -4,7 +4,7 @@
 //
 // Both backends return exactly the same answers: the nearest by
 // (distance, key), so ties go to the smallest key. Switching backends changes
-// speed only, never a planner's output (see docs/DECISIONS.md).
+// speed only, never a planner's output.
 
 #include "le_planners/algo/gnat.hpp"
 #include "le_planners/algo/types.hpp"

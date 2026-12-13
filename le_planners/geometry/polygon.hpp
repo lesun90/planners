@@ -1,7 +1,6 @@
 #pragma once
 // 2-D polygon geometry: every scene is 2-D polygons extruded to a constant
-// height, so exact planar tests are all collision checking needs
-// (docs/DECISIONS.md).
+// height, so exact planar tests are all collision checking needs.
 
 #include "le_planners/algo/random.hpp"
 #include "le_planners/algo/types.hpp"

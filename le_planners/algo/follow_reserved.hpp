@@ -131,7 +131,7 @@ namespace le_planners::algo
         {
             const auto& a = wpts_[static_cast<std::size_t>(w1)];
             const auto& b = wpts_[static_cast<std::size_t>(w2)];
-            // Note: compares against radius(w1) * radius(w2) (docs/STATUS.md).
+            // Note: compares against radius(w1) * radius(w2).
             return PointSegmentDistanceSquared(p, a.center, b.center) <= a.radius * b.radius;
         }
         [[nodiscard]] bool CheckReserved(const Point2& p, const int time) const

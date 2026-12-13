@@ -1,5 +1,13 @@
-// Example planner (docs/ADDING_A_PLANNER.md): steer straight at the goal and
-// stop at the first collision. Not a serious planner; it shows the plumbing.
+// Example planner: steer straight at the goal and stop at the first collision.
+// Not a serious planner; it shows the plumbing. To add a planner `foo`:
+//   1. le_planners/proto/planners/foo.proto: message FooConfig, with the
+//      planner's fields (and RobotConfig / AbstractionConfig / SearchConfig if
+//      it uses them); add `FooConfig foo = N;` to RunConfig's `planner` oneof.
+//   2. A Planner class constructed from that message (ResolveOptions merges it
+//      over the defaults), registered with LE_REGISTER_PLANNER under "foo".
+//   3. A le_component_library target (alwayslink keeps the registration),
+//      listed in le_planners/planners/BUILD.bazel, and configs/foo.conf.
+// le_demo checks at startup that each registration matches its oneof member.
 #include "le_planners/planners/common.hpp"
 #include "le_planners/proto/planners/straight_line.pb.h"
 

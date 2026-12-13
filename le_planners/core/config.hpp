@@ -1,5 +1,5 @@
 #pragma once
-// Typed configuration helpers (Protocol Buffers, see docs/DECISIONS.md).
+// Typed configuration helpers (Protocol Buffers).
 
 #include <google/protobuf/descriptor.h>
 #include <google/protobuf/message.h>

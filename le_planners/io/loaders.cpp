@@ -112,7 +112,7 @@ namespace le_planners::io
         in >> kw >> ground >> kw >> obstacles;
         Expect(in, "GroundFile / ObstaclesFile", sf);
         if(ground != "none" || obstacles != "none")
-            throw ConfigError(sf + ": mesh ground/obstacle files are not supported (docs/DECISIONS.md)");
+            throw ConfigError(sf + ": mesh ground/obstacle files are not supported");
         int nobs = 0;
         in >> kw >> nobs;
         Expect(in, "Obstacles n", sf);

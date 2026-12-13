@@ -107,7 +107,7 @@ namespace le_planners::algo
                 for(std::size_t k = 0; k < reg.neighbors.size(); ++k)
                     if(reg.neighbors[k] != u[0])
                         add_successors(u, reg.neighbors[k], reg.dists[k], u[3] + 1, out);
-                // Note: a wait ends at the interval *start* u[2] (docs/STATUS.md).
+                // Note: a wait ends at the interval *start* u[2].
                 add_successors(u, u[0], rm.MinCostToNeighbors(u[0]) * 0.99, u[2] + 1, out);
             };
             auto is_goal = [&](const Key& k)

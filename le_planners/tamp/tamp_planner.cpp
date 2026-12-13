@@ -304,7 +304,7 @@ namespace le_planners::tamp
                 if(algo::UniformReal(rng) < 0.1)
                     return Apply(problem.objects[static_cast<std::size_t>(a.object)].cfg,
                                  problem.objects[static_cast<std::size_t>(a.object)].shape.SomePointInside());
-                // Note: the object's polygon point is placed at its initial pose (docs/STATUS.md).
+                // Note: the object's polygon point is placed at its initial pose.
                 return SampleBox(algo::UniformReal(rng) < 0.5 ? to.depot : to.box, rng);
             }
             if(a.type == ActionType::kRelease)
