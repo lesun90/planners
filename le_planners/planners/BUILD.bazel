@@ -29,6 +29,7 @@ cc_library(
     ],
 ) for name in [
     "rrt_planner",
+    "rrt_star_planner",
     "eplanner",
     "follow_planner",
     "coop_planner",
@@ -68,6 +69,7 @@ cc_library(
         ":priority_planner",
         ":priority_rrt_planner",
         ":rrt_planner",
+        ":rrt_star_planner",
         "//le_planners/planners/example:straight_line_planner",
     ] + select({
         "//:fast_downward_enabled": [":tamp_planner"],

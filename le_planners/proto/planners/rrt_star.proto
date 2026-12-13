@@ -1,0 +1,37 @@
+// Config of the "rrt_star" planner: RRT* for one robot (k-nearest, anytime).
+// It improves its solution until the time or iteration limit.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+import "le_planners/proto/robots.proto";
+
+// The exact local planner that joins two configurations
+// (le_planners/algo/connector.hpp). Unset: straight_line.
+message ConnectorConfig {
+  oneof type {
+    StraightLineConnectorConfig straight_line = 1;  // holonomic: the robot turns on the spot
+    DubinsConnectorConfig dubins = 2;               // forward only, minimum turning radius
+  }
+}
+
+message StraightLineConnectorConfig {}
+
+message DubinsConnectorConfig {
+  optional double turning_radius = 1;       // 3
+}
+
+message RrtStarConfig {
+  RobotConfig robot = 1;                    // its shape, sampling and collision check
+  ConnectorConfig connector = 2;            // straight_line
+  optional double max_step = 10;            // 5: longest new edge
+  optional double goal_bias = 11;           // 0.05
+  // k = rewire_factor * e (1 + 1/3) * log(n) nearest vertices. 1: the smallest
+  // with the optimality guarantee. 0: no rewiring (a plain RRT).
+  optional double rewire_factor = 12;       // 1
+  optional double check_step = 13;          // 0.25: collision checks along an edge
+  optional bool stop_at_first_solution = 14;  // false
+  NearestNeighborBackend nearest_neighbors = 15;
+}

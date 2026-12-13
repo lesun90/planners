@@ -21,6 +21,7 @@ import "le_planners/proto/planners/gplanner.proto";
 import "le_planners/proto/planners/priority.proto";
 import "le_planners/proto/planners/priority_rrt.proto";
 import "le_planners/proto/planners/rrt.proto";
+import "le_planners/proto/planners/rrt_star.proto";
 import "le_planners/proto/planners/straight_line.proto";
 import "le_planners/proto/planners/tamp.proto";
 
@@ -47,6 +48,7 @@ message RunConfig {
     TampConfig tamp_smap = 21;
     TampConfig tamp_one = 22;
     StraightLineConfig straight_line = 23;
+    RrtStarConfig rrt_star = 24;
   }
 }
 
