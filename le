@@ -107,14 +107,14 @@ def ensure_workspace():
 def exec_in_workspace(cmd, interruptible_token=None) -> int:
     """Runs `cmd` in the workspace container, in /workspace (this checkout)."""
     ensure_workspace()
-    full = ["exec"] + ([] if TTY else ["-T", "-e", "LE_WATCH_STDIN=1"]) + \
-        ["-e", f"LE_VIZ_URL=http://localhost:{PORT}", "workspace"] + cmd
+    full = ["exec"] + ([] if TTY else ["-T"]) + ["-e", f"LE_VIZ_URL=http://localhost:{PORT}"]
     if TTY or interruptible_token is None:
-        return docker(full)
+        return docker(full + ["workspace"] + cmd)
     # Without a terminal, ending this process does not end the command in the
     # container. So keep a pipe to it open: when this process ends, however it
     # ends, the pipe closes and le_launch.py stops (LE_WATCH_STDIN). And pass
     # Ctrl-C on, so that the planner stops before the page closes.
+    full += ["-e", "LE_WATCH_STDIN=1", "workspace"] + cmd
     try:
         proc = subprocess.Popen(COMPOSE + full, env=env(), stdin=subprocess.PIPE)
     except FileNotFoundError:
