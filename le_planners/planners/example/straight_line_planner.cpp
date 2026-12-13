@@ -1,5 +1,6 @@
 // Example planner: steer straight at the goal and stop at the first collision.
-// Not a serious planner; it shows the plumbing. To add a planner `foo`:
+// Not a serious planner; it shows the plumbing. `./le new planner foo` makes
+// all of the below for you (scripts/templates/planner/). By hand, to add `foo`:
 //   1. le_planners/proto/planners/foo.proto: message FooConfig, with the
 //      planner's fields (and RobotConfig / AbstractionConfig / SearchConfig if
 //      it uses them); add `FooConfig foo = N;` to RunConfig's `planner` oneof.

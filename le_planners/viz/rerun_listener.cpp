@@ -520,7 +520,7 @@ namespace le_planners::viz
                 if(!res.cost_trace.empty())
                     summary << "first solution: " << res.cost_trace.front().seconds << " s, cost "
                             << res.cost_trace.front().cost << "\nbest cost: " << res.cost_trace.back().cost << " ("
-                            << res.cost_trace.size() << " improvements)\n";
+                            << res.cost_trace.size() << (res.cost_trace.size() == 1 ? " improvement)\n" : " improvements)\n");
                 for(const auto& [k, v] : res.metrics.values)
                     summary << k << " = " << v << "\n";
                 streams_.LogStatic("result", rerun::TextDocument(summary.str()));

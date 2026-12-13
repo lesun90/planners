@@ -15,8 +15,8 @@
 // Sub-paths of a connector's paths must be its paths too (optimal
 // substructure): RRT* cuts a long path at its step size.
 //
-// Two connectors are here. Write your own (e.g. Reeds-Shepp, or a shooting
-// method for a dynamic model) with the same three members.
+// Two connectors are here. Others (e.g. Reeds-Shepp, or a shooting method for
+// a dynamic model) need only the same three members.
 
 #include "le_planners/algo/types.hpp"
 

@@ -1,4 +1,4 @@
-// Example and checks: RRT* with your own vehicle model and a connector.
+// Example and checks: RRT* with a vehicle model and a connector.
 //
 //   1. a world and a robot that implements the Vehicle concept,
 //   2. a connector, the exact local planner (here: straight lines),

@@ -5,7 +5,7 @@
 //
 // RRT* needs an exact local planner, which a Vehicle lacks, so it takes a
 // Connector (connector.hpp): straight lines for a holonomic robot, Dubins
-// paths for a car that only drives forward, or your own. The Vehicle gives
+// paths for a car that only drives forward, or another connector. The Vehicle gives
 // the sampling, the metric of the nearest-neighbour search and the collision
 // check (SetStateFromCfg, IsStateValid). The result is a path of
 // configurations, not a simulated trajectory: the dynamics are those of the

@@ -404,7 +404,7 @@ namespace
         if(!res.cost_trace.empty())
             std::cout << "first solution: " << res.cost_trace.front().seconds << " s, cost "
                       << res.cost_trace.front().cost << "\nbest cost:   " << res.cost_trace.back().cost << " ("
-                      << res.cost_trace.size() << " improvements)\n";
+                      << res.cost_trace.size() << (res.cost_trace.size() == 1 ? " improvement)\n" : " improvements)\n");
         for(const auto& [k, v] : res.metrics.values)
             std::cout << "  " << std::left << std::setw(24) << k << v << "\n";
         if(!FLAGS_result.empty())

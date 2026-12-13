@@ -9,6 +9,7 @@
   ./le again NAME [--until N] [field=value ...]            run a saved run again, exactly
   ./le bench BENCH.conf [--seeds N] [--planners A,B]       compare planners (out/bench/<name>/)
   ./le list | ./le describe NAME                           planners and components | the fields of one
+  ./le new planner NAME                                    a new planner: algorithm, config, test, all wired
   ./le build [TARGETS] | ./le test [TARGETS]               Bazel build | tests (default //...)
   ./le shell                                               a shell in the workspace container
   ./le setup | ./le stop                                   rebuild the container | stop it
@@ -378,6 +379,81 @@ def find_bench(arg: str) -> str:
     return in_checkout(path.resolve(), "bench_" + path.stem)
 
 
+NEW_PLANNER_HELP = """\
+Makes a planner NAME that builds, runs, shows in the viewer and benchmarks:
+  le_planners/algo/NAME.hpp                the algorithm (a goal-biased tree search to start from)
+  le_planners/planners/NAME_planner.cpp    reads the config, runs the algorithm, reports
+  le_planners/proto/planners/NAME.proto    its config fields
+  configs/NAME.conf                        a demo
+  tests/algo/NAME_test.cpp                 tests without the framework
+and adds it to run_config.proto (the planner oneof) and the BUILD files.
+NAME: lower case, digits and _, starting with a letter."""
+
+
+def cmd_new(argv) -> int:
+    p = argparse.ArgumentParser(prog="le new", description="Make a new component from a template.",
+                                epilog=NEW_PLANNER_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("kind", choices=["planner"])
+    p.add_argument("name")
+    a = p.parse_args(argv)
+    name = a.name
+    if not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+        sys.exit(f"le: '{name}' is not a planner name: lower case, digits and _, starting with a letter")
+    camel = "".join(w.capitalize() for w in name.split("_"))
+    files = {
+        f"le_planners/algo/{name}.hpp": "algo.hpp",
+        f"le_planners/planners/{name}_planner.cpp": "planner.cpp",
+        f"le_planners/proto/planners/{name}.proto": "planner.proto",
+        f"configs/{name}.conf": "config.conf",
+        f"tests/algo/{name}_test.cpp": "test.cpp",
+    }
+    for f in files:
+        if (ROOT / f).exists():
+            sys.exit(f"le: {f} exists already: choose another name")
+
+    # Every change is made in memory first: if one cannot be made, nothing is written.
+    edits = {}
+    rc_path = ROOT / "le_planners/proto/run_config.proto"
+    rc = rc_path.read_text()
+    oneof = re.search(r"oneof planner \{\n(.*?)\n  \}", rc, re.S)
+    if not oneof:
+        sys.exit("le: cannot find `oneof planner { ... }` in run_config.proto")
+    if re.search(rf"\b{name} = \d+;", oneof.group(1)):
+        sys.exit(f"le: run_config.proto has a planner '{name}' already")
+    tag = max(int(t) for t in re.findall(r"= (\d+);", oneof.group(1))) + 1
+    rc = rc[:oneof.end(1)] + f"\n    {camel}Config {name} = {tag};" + rc[oneof.end(1):]
+    imports = list(re.finditer(r'^import "le_planners/proto/planners/[^"]+";$', rc, re.M))
+    rc = rc[:imports[-1].end()] + f'\nimport "le_planners/proto/planners/{name}.proto";' + rc[imports[-1].end():]
+    edits[rc_path] = rc
+
+    def add_to_list(path, marker, item, what):
+        text = edits.get(path) or path.read_text()
+        m = re.search(marker, text, re.S)
+        if not m:
+            sys.exit(f"le: cannot find {what} in {path.relative_to(ROOT)}")
+        edits[path] = text[:m.end()] + item + text[m.end():]
+
+    build = ROOT / "le_planners/planners/BUILD.bazel"
+    add_to_list(build, r'\) for name in \[\n(?:    "[a-z0-9_]+",\n)*', f'    "{name}_planner",\n',
+                "the list of planner libraries")
+    add_to_list(build, r'name = "planners",.*?deps = \[\n', f'        ":{name}_planner",\n',
+                "the deps of the `planners` library")
+    add_to_list(ROOT / "tests/algo/BUILD.bazel", r'\) for name in \[\n(?:    "[a-z0-9_]+",\n)*',
+                f'    "{name}_test",\n', "the list of tests")
+
+    templates = ROOT / "scripts/templates/planner"
+    for f, t in files.items():
+        (ROOT / f).write_text((templates / t).read_text().replace("{{name}}", name).replace("{{Name}}", camel))
+    for path, text in edits.items():
+        path.write_text(text)
+    print("le: made planner '" + name + "':\n  " + "\n  ".join(files) +
+          "\n  and added it to le_planners/proto/run_config.proto (= " + str(tag) + ") and the BUILD files.\n"
+          f"Next:\n  ./le test //tests/algo:{name}_test\n  ./le run configs/{name}.conf --viz\n"
+          f"  edit Iterate() in le_planners/algo/{name}.hpp, and compare it with:\n"
+          f'  planners {{ label: "{name}" config: "configs/{name}.conf" }}   (in a benchmarks/*.conf)')
+    return 0
+
+
 def cmd_view(argv) -> int:
     p = argparse.ArgumentParser(prog="le view", description="Show a saved run (./le runs) or a recording (.rrd) "
                                                             "in the browser.")
@@ -410,6 +486,7 @@ COMMANDS = {
     "view": cmd_view,
     "again": cmd_again,
     "bench": cmd_bench,
+    "new": cmd_new,
     "list": lambda argv: le_demo("--list"),
     "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),
     "build": lambda argv: exec_in_workspace(["bazel", "build", "--config=release", *(argv or ["//..."])]),
