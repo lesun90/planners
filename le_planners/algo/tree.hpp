@@ -28,7 +28,7 @@ namespace le_planners::algo
         int    parent = kNone;
         int    time   = 0;   // depth (number of simulation steps from the root)
         int    region = kNone;
-        double g_cost = 0;
+        double g_cost = 0;    // cost-to-come, for planners that keep one (RRT*, region-guided tree)
     };
 
     struct Tree
@@ -89,10 +89,78 @@ namespace le_planners::algo
     }
 
     /// Hooks a caller can use to observe a tree planner (e.g. for visualisation).
+    /// Every hook is optional; planners call only those that apply to them.
     struct TreeObserver
     {
         std::function<void(const Tree&, int vid)> on_vertex_added;
+        /// `vid` moved from `old_parent` to its new parent, tree[vid].parent (rewiring).
+        std::function<void(const Tree&, int vid, int old_parent)> on_vertex_reparented;
+        /// A better solution was found: the path root -> `vid`, of cost `cost`.
+        std::function<void(const Tree&, int vid, double cost)> on_solution_improved;
     };
+
+    /// Child lists of a Tree, for planners that change parents (RRT*). Kept
+    /// apart from Tree so that trees which only grow pay nothing for them.
+    class TreeChildren
+    {
+    public:
+        /// Records `child` (a new vertex, or one that moves) under `parent`.
+        void Add(const int parent, const int child)
+        {
+            Grow(std::max(parent, child));
+            if(parent >= 0)
+                children_[static_cast<std::size_t>(parent)].push_back(child);
+        }
+        void Remove(const int parent, const int child)
+        {
+            if(parent < 0)
+                return;
+            auto& c = children_[static_cast<std::size_t>(parent)];
+            c.erase(std::find(c.begin(), c.end(), child));
+        }
+        [[nodiscard]] const std::vector<int>& Of(const int vid) const
+        {
+            static const std::vector<int> kEmpty;
+            return static_cast<std::size_t>(vid) < children_.size() ? children_[static_cast<std::size_t>(vid)] : kEmpty;
+        }
+
+    private:
+        void Grow(const int vid)
+        {
+            if(vid >= 0 && static_cast<std::size_t>(vid) >= children_.size())
+                children_.resize(static_cast<std::size_t>(vid) + 1);
+        }
+        std::vector<std::vector<int>> children_;
+    };
+
+    /// Moves `vid` under `new_parent`, joined by an edge of cost `edge_cost`.
+    /// g_cost and time of `vid` and of all its descendants change by the same
+    /// amount. `new_parent` must not be `vid` or one of its descendants.
+    /// Calls observer.on_vertex_reparented, if set. Returns the old parent.
+    inline int Reparent(Tree& tree, TreeChildren& children, const int vid, const int new_parent, const double edge_cost,
+                        const TreeObserver* observer = nullptr)
+    {
+        TreeVertex& v          = tree[vid];
+        const int   old_parent = v.parent;
+        const double d_cost    = tree[new_parent].g_cost + edge_cost - v.g_cost;
+        const int    d_time    = tree[new_parent].time + 1 - v.time;
+        children.Remove(old_parent, vid);
+        children.Add(new_parent, vid);
+        v.parent = new_parent;
+        std::vector<int> stack{vid};
+        while(!stack.empty())
+        {
+            const int u = stack.back();
+            stack.pop_back();
+            tree[u].g_cost += d_cost;
+            tree[u].time += d_time;
+            for(const int c : children.Of(u))
+                stack.push_back(c);
+        }
+        if(observer && observer->on_vertex_reparented)
+            observer->on_vertex_reparented(tree, vid, old_parent);
+        return old_parent;
+    }
 
     /// Why ExtendFrom stopped.
     enum class ExtendStop
