@@ -20,8 +20,8 @@ You need only Docker. The first command builds the Docker image. This occurs one
 
 The command shows a link, for example `http://localhost:9090/coop_icaps17/`. Open the link in a browser.
 
-- The **Search** panel shows the roadmap and the tree while the planner runs.
-- The **Solution** panel shows the robots. After planning, the robots move along the solution to their goals.
+- The view shows the scene, the roadmap and the tree while the planner runs. After planning, the robots move along the solution to their goals.
+- The **Log** panel shows the planner's messages.
 - Push Ctrl-C to stop. The first Ctrl-C stops the planner. The next Ctrl-C closes the page.
 
 The papers compare these algorithms with the baselines `rrt`, `centralized`, `priority` and `priority_rrt`. Each baseline has a config in `configs/`. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
@@ -53,11 +53,60 @@ The exit code is 0 if the planner finds a solution, 2 if not, and 1 for an error
 ### View a run
 
 - `--viz`: show the run live in the browser.
-- `--viz save`: record the run to `out/<name>.rrd`.
-- `./le view out/<name>.rrd`: show a recording in the browser.
-- `http://localhost:9090/` lists the open runs.
+- `--viz save`: record the run. Do not show it.
+- `http://localhost:9090/` lists the open runs and the saved runs.
+
+The page has one 3-D view, a **Log** panel and a **Result** panel. The timeline shows the seconds from the start of the run. Move the time cursor back to see the tree at an earlier time. The Log panel then shows the messages up to that time.
 
 To use a port other than 9090, set `LE_VIZ_PORT`.
+
+### Debug a planner
+
+The control bar above the view controls the planner:
+
+| Button | Effect |
+|---|---|
+| Pause | Stop before the next iteration. |
+| Step N | Do N iterations, then pause. Enter in the number box does the same. |
+| Continue | Continue the run. |
+| Stop | Stop the planner, as Ctrl-C does. |
+
+- `--pause-at N`: pause after N iterations. `--pause-at 0` pauses before the first iteration.
+- When the planner pauses, the time limit stops too.
+- Write messages with `LOG(INFO)` and `LOG(ERROR)` (glog). They show in the terminal and in the Log panel, at their time. `algo/rrt.hpp` shows an example: one message for each iteration.
+- `--no-log`: do not show `LOG(INFO)` messages. `LOG(ERROR)` messages always show.
+
+```bash
+./le run configs/rrt.conf --pause-at 100      # pause after iteration 100
+./le run configs/rrt.conf --no-log            # no messages
+```
+
+### Saved runs
+
+Each run is saved in `out/runs/<name>/`: the config, the seed, the result and the command. A run with `--viz` also has its recording.
+
+```bash
+./le runs                       # list the saved runs
+./le view coop_icaps17          # show the recording of a saved run
+./le again coop_icaps17         # do the same run again, iteration for iteration
+./le again rrt --until 500      # do the same run again, and stop after iteration 500
+./le again rrt goal_bias=0.2    # do the run again with a change
+```
+
+`./le again` uses the same config, seed and number of iterations. It does not use the time limit, so the run is the same on all computers. The Open button on `http://localhost:9090/` also shows a recording.
+
+### Make a scene
+
+Open `http://localhost:9090/edit/`.
+
+1. Open a scene, or start with an empty scene.
+2. Draw obstacles with the Rectangle and Polygon tools.
+3. Add robots with the Robot tool. Click the start, then the goal. Drag the white dot to turn the robot.
+4. Read the Checks. They show robots that touch obstacles or are too near each other.
+5. Give a name. Push Save. The editor writes `data/multi_robot/<name>/` and `configs/scenarios/<name>.conf`.
+6. Select a planner. Push Run. The run opens in a new tab.
+
+The editor makes multi-robot scenes only.
 
 ### Write a config
 
@@ -97,11 +146,11 @@ The algorithms in `le_planners/algo/` use only the C++ standard library and glog
 ### Compare planners
 
 ```bash
-./le shell
-bazel run -c opt //apps/le_bench -- --bench=benchmarks/multi_robot.conf --seeds=5
+./le bench benchmarks/multi_robot.conf --seeds 5
+./le bench benchmarks/smoke.conf --planners rrt,eplanner
 ```
 
-The results are in `out/bench/<name>/`. The schema is [`bench.proto`](le_planners/proto/bench.proto).
+The results are in `out/bench/<name>/`. The schema is [`bench.proto`](le_planners/proto/bench.proto). The benchmark runs do not write `LOG(INFO)` messages, because the messages use time.
 
 ### Build and test
 
