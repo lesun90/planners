@@ -1,4 +1,5 @@
-// RRT*: k-nearest, anytime, with a straight-line or Dubins connector.
+// RRT*: k-nearest, anytime, with a straight-line, Dubins or Reeds-Shepp connector.
+#include "le_planners/algo/reeds_shepp.hpp"
 #include "le_planners/algo/rrt_star.hpp"
 #include "le_planners/planners/common.hpp"
 #include "le_planners/proto/planners/rrt_star.pb.h"
@@ -33,6 +34,11 @@ namespace le_planners::planners
                 const auto& o = static_cast<const config::DubinsConnectorConfig&>(*sel.options);
                 return Plan(algo::DubinsConnector(o.has_turning_radius() ? o.turning_radius() : 3.0), p, ctx, start);
             }
+            if(sel.name == "reeds_shepp")
+            {
+                const auto& o = static_cast<const config::ReedsSheppConnectorConfig&>(*sel.options);
+                return Plan(algo::ReedsSheppConnector(o.has_turning_radius() ? o.turning_radius() : 3.0), p, ctx, start);
+            }
             return Plan(algo::StraightLineConnector{}, p, ctx, start);
         }
 
@@ -65,4 +71,4 @@ namespace le_planners::planners
 }
 
 LE_REGISTER_PLANNER(le_planners::planners::RrtStarPlanner, le_planners::config::RrtStarConfig,
-                    "rrt_star", "RRT* (anytime): straight-line or Dubins connector")
+                    "rrt_star", "RRT* (anytime): straight-line, Dubins or Reeds-Shepp connector")

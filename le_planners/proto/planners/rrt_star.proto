@@ -14,12 +14,17 @@ message ConnectorConfig {
   oneof type {
     StraightLineConnectorConfig straight_line = 1;  // holonomic: the robot turns on the spot
     DubinsConnectorConfig dubins = 2;               // forward only, minimum turning radius
+    ReedsSheppConnectorConfig reeds_shepp = 3;      // forward and backward, minimum turning radius
   }
 }
 
 message StraightLineConnectorConfig {}
 
 message DubinsConnectorConfig {
+  optional double turning_radius = 1;       // 3
+}
+
+message ReedsSheppConnectorConfig {
   optional double turning_radius = 1;       // 3
 }
 

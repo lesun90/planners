@@ -57,6 +57,7 @@ cc_library(
     "priority_planner_test",
     "priority_rrt_planner_test",
     "random_test",
+    "reeds_shepp_test",
     "region_guided_tree_test",
     "roadmap_test",
     "robot_agent_test",
