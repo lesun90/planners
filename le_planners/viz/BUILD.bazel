@@ -1,5 +1,15 @@
 load("@rules_cc//cc:defs.bzl", "cc_library")
 
+# The trace of a run for the web viewer (scripts/le_viewer.html). Standard
+# library only: always built.
+cc_library(
+    name = "trace",
+    srcs = ["trace_writer.cpp"],
+    hdrs = ["trace_writer.hpp"],
+    visibility = ["//visibility:public"],
+    deps = ["//le_planners/planning"],
+)
+
 # Optional Rerun visualisation (--//:with_rerun). The core never depends on it.
 cc_library(
     name = "viz",

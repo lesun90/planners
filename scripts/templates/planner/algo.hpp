@@ -3,11 +3,13 @@
 // kinodynamic tree search (like rrt.hpp): sample a target, extend the nearest
 // vertex towards it. A new algorithm starts in Iterate(); the planner,
 // config, test, viewer and benchmark are already wired to this class.
+// Iterate() also shows, in the viewer, what each iteration did (debug_draw.hpp).
 //
 // Standard library and glog only, so it can be tested without the framework
 // (tests/algo/{{name}}_test.cpp).
 
 #include "le_planners/algo/anytime.hpp"
+#include "le_planners/algo/debug_draw.hpp"
 #include "le_planners/algo/nearest_neighbors.hpp"
 #include "le_planners/algo/random.hpp"
 #include "le_planners/algo/tree.hpp"
@@ -46,6 +48,7 @@ namespace le_planners::algo
                 }
                 AddVertex(kNone);
             }
+            debug::Layers({"sample", "nearest vertex"});
             TerminationClock clock(term);
             clock_ = &clock;
             while(!Solved() && !clock.Tick())
@@ -67,11 +70,16 @@ namespace le_planners::algo
                 target[1] = goal_.y;
             }
             const int nearest = nn_.Nearest([&](const int k) { return vehicle_.DistanceCfg(target, tree_[k].cfg); });
+            const int before  = tree_.Size();
             ExtendFrom(vehicle_, tree_, nearest, XY(target), opt_.extend, rng,
                        [&](const int parent) { return AddVertex(parent); }, [&] { return Solved(); });
-            LOG_IF(INFO, FLAGS_minloglevel <= google::GLOG_INFO)
-                << "{{name}} iteration " << iteration_ << ": nearest vertex " << nearest << ", " << tree_.Size()
-                << " vertices";
+            if(debug::Enabled())
+            {
+                debug::Point("sample", XY(target));
+                debug::Point("nearest vertex", XY(tree_[nearest].cfg));
+                debug::Value("nearest vertex", nearest);
+                debug::Value("new vertices", tree_.Size() - before);
+            }
         }
 
         [[nodiscard]] bool             Solved() const { return solved_ != kNone; }

@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
 """Runs one `./le` command inside the workspace container.
 
-  le_launch.py run  --name N --viz web|save|none [--no-build] -- <le_demo flags>
+  le_launch.py run  --name N --viz web|save|rerun|none [--no-build] -- <le_demo flags>
   le_launch.py view --name N FILE.rrd
 
 Every run keeps its config, result and command in out/runs/<name>/ (with
---viz, its recording too), for ./le view, ./le again and the gateway's list.
+--viz, its trace too), for ./le view, ./le again and the gateway's list.
 
-With --viz web, it starts a Rerun viewer server for this run alone, registers
-it with the gateway (scripts/le_gateway.py), lays it out (scripts/le_blueprint.py),
-runs le_demo streaming to it, and keeps the link open after planning until
-Ctrl-C. le_demo also listens on a control socket, which the gateway's control
-bar uses to pause, step and stop the planner. A Ctrl-C during planning stops the
-planner, one during the solution playback skips to its end (the page stays);
-once le_demo is done, Ctrl-C quits. Whatever ends this process removes the
-link and stops the viewer.
+With --viz web, le_demo writes the run's trace (out/runs/<name>/trace.jsonl)
+as it plans, and listens on a control socket. The run is registered with the
+gateway (scripts/le_gateway.py) while it plans: its page,
+http://localhost:9090/<name>/, follows the planner live and can pause and stop
+it. Once planning is over, the page shows the saved trace, so the command ends
+and the link keeps working. Ctrl-C stops the planner. --viz save writes the
+trace without a page.
+
+With --viz rerun, it starts a Rerun viewer server for this run alone instead,
+lays it out (scripts/le_blueprint.py), runs le_demo streaming to it, and keeps
+the link open after planning until Ctrl-C (a Ctrl-C during the solution
+playback skips to its end). Whatever ends this process removes the link and
+stops that viewer.
 
 The host side is ./le (and the gateway, for its Run and Open buttons); you do
 not call this directly.
@@ -179,23 +184,68 @@ def run_dir(name: str) -> Path:
     return d
 
 
+def register(name: str, info: dict) -> Path:
+    """Registers a run with the gateway (RUNS/<name>.json); returns the entry to remove."""
+    RUNS.mkdir(parents=True, exist_ok=True)
+    entry = RUNS / f"{name}.json"
+    tmp = entry.with_suffix(".tmp")
+    tmp.write_text(json.dumps({"name": name, "pid": os.getpid(), "started": time.time(), **info}))
+    tmp.rename(entry)
+    return entry
+
+
 def run(args) -> int:
     if not args.no_build and (code := build()) != 0:
         return code
     demo = [LE_DEMO, *args.demo]
     if args.print_only:
         return subprocess.call(demo)
+    if args.viz == "rerun":
+        return run_rerun(args, demo)
     if args.viz != "web":
         saved = run_dir(args.name)
         (saved / "command.txt").write_text(args.title + "\n")
         demo += [f"--save_run={saved}"]
         if args.viz == "save":
-            demo += ["--viz=save", f"--viz_save={saved}/recording.rrd"]
+            demo += [f"--trace={saved}/trace.jsonl"]
         code = subprocess.call(demo)
         if code in (0, 2):
             print(f"saved:   {saved}/" + (f"  (show it with: ./le view {args.name})" if args.viz == "save" else ""))
         return code
 
+    # The page: registered while le_demo plans; then the gateway shows the saved trace.
+    CONTROL.mkdir(parents=True, exist_ok=True)
+    name = unique_name(args.name)
+    saved = run_dir(name)
+    (saved / "command.txt").write_text(args.title + "\n")
+    control = CONTROL / f"{name}.sock"
+    trace = saved / "trace.jsonl"
+    trace.write_bytes(b"")  # the page can open before le_demo writes
+    entry = register(name, {"title": args.title, "token": args.token or "", "trace": str(trace.resolve()),
+                            "control": str(control), "saved": str(saved)})
+    url = f"{URL_BASE}/{name}/"
+    child = None
+    try:
+        print(f"viewer:  {url}", flush=True)
+        child = subprocess.Popen(demo + [f"--trace={trace}", f"--save_run={saved}", f"--control={control}"])
+        # Ctrl-C reaches le_demo from the terminal and stops the planner; we wait for
+        # it to finish. Without a terminal, ./le sends SIGINT to us: pass it on.
+        signal.signal(signal.SIGINT, lambda *_: child.send_signal(signal.SIGINT))
+        code = child.wait()
+        if code in (0, 2):
+            print(f"saved:   {saved}/  (./le again {name}; the page stays at {url})")
+        return code
+    except Quit:
+        if child is not None and child.poll() is None:
+            child.terminate()
+            child.wait()
+        return 130
+    finally:
+        entry.unlink(missing_ok=True)
+
+
+def run_rerun(args, demo: list) -> int:
+    """--viz rerun: a Rerun viewer server for this run, open until Ctrl-C."""
     CONTROL.mkdir(parents=True, exist_ok=True)
     viewer = Viewer(args.name, args.title, token=args.token or "")
     control = CONTROL / f"{viewer.name}.sock"
@@ -269,7 +319,7 @@ def main() -> int:
     sub = p.add_subparsers(dest="command", required=True)
     r = sub.add_parser("run")
     r.add_argument("--name", required=True)
-    r.add_argument("--viz", choices=["web", "save", "none"], default="none")
+    r.add_argument("--viz", choices=["web", "save", "rerun", "none"], default="none")
     r.add_argument("--no-build", action="store_true")
     r.add_argument("--token", help="marks this process for ./le, which sends it Ctrl-C when there is no terminal")
     r.add_argument("--title", default="", help="the ./le command, shown in the gateway's list")

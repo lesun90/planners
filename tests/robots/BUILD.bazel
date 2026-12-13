@@ -1,0 +1,12 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+cc_test(
+    name = "disc_test",
+    size = "small",
+    srcs = ["disc_test.cpp"],
+    deps = [
+        "//le_planners/robots",
+        "//tests/algo:test_main",
+        "@googletest//:gtest",
+    ],
+)

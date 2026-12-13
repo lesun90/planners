@@ -16,10 +16,11 @@
 
 Everything runs in one background container (`workspace` in docker/compose.yaml).
 The first command builds its image, which takes a while; later commands start
-in seconds. --viz prints a link, http://localhost:9090/<name>/, that updates
-live and stays open until you press Ctrl-C. http://localhost:9090/ lists the
-open and saved runs, and http://localhost:9090/edit/ is the scene editor. Set
-LE_VIZ_PORT to use another port than 9090.
+in seconds. --viz prints a link, http://localhost:9090/<name>/: the planner
+iteration by iteration, live, and the run once it is over (the link keeps
+working). http://localhost:9090/ lists the open and saved runs, and
+http://localhost:9090/edit/ is the scene editor. Set LE_VIZ_PORT to use
+another port than 9090.
 """
 
 import argparse
@@ -64,17 +65,19 @@ Examples:
   ./le run coop configs/scenarios/sceneA.conf --search sipp --viz save
   ./le run configs/eplanner.conf --seed 4 --print-config
 
-With --viz, the page has a control bar: pause the planner, step it N
-iterations, continue, or stop it. --pause-at N starts it paused after N
-iterations. The robots drive along the solution once planning ends (Ctrl-C
-skips to the end). The first Ctrl-C during planning stops the planner and keeps
-the page; once all is shown, Ctrl-C closes the page.
+With --viz, the page shows the planner at any iteration: the tree as it was,
+what that iteration changed, and what the planner drew and noted for it
+(le_planners/algo/debug_draw.hpp). Play, step or drag through the iterations;
+"Play solution" drives the robots along the solution. While the planner runs,
+the page follows it and can pause or stop it; --pause-at N pauses it after N
+iterations. Ctrl-C stops the planner. --viz rerun uses the Rerun viewer (3-D)
+instead.
 
-The planners' LOG(INFO) and LOG(ERROR) messages show in the terminal and, with
---viz, in the page's Log panel at their time. --no-log turns LOG(INFO) off.
+The terminal shows the result, warnings and errors; --verbose adds the
+planners' LOG(INFO) messages.
 
 Every run is saved in out/runs/<name>/ (config, result, command; with --viz,
-the recording): ./le view NAME shows it, ./le again NAME runs it again.
+its trace): ./le view NAME shows it, ./le again NAME runs it again.
 Exit code: 0 solved, 2 not solved, 1 error.
 """
 
@@ -168,7 +171,7 @@ def in_checkout(path: Path, name: str) -> str:
 
 
 # Flags whose value is optional: `--viz` alone means `--viz=web`.
-OPTIONAL_VALUE = {"--viz": ("web", {"none", "web", "save"})}
+OPTIONAL_VALUE = {"--viz": ("web", {"none", "web", "save", "rerun"})}
 
 
 def bare_flags_to_default(argv):
@@ -204,15 +207,14 @@ def run_parser():
     run.add_argument("-o", "--set", dest="sets", action="append", default=[], metavar="FIELD=VALUE",
                      help="change a config field (same as a trailing field=value); repeatable")
     out = p.add_argument_group("output")
-    out.add_argument("--viz", choices=["none", "web", "save"], default="none",
-                     help="web (or --viz alone): a live page at http://localhost:%s/<name>/; "
-                          "save: record out/runs/<name>/recording.rrd, show no page" % PORT)
+    out.add_argument("--viz", choices=["none", "web", "save", "rerun"], default="none",
+                     help="web (or --viz alone): the page http://localhost:%s/<name>/, live; save: keep the "
+                          "trace for ./le view, show no page; rerun: the Rerun viewer (3-D)" % PORT)
     out.add_argument("--pause-at", type=int, metavar="N",
-                     help="pause after N iterations (0: before the first); go on with the page's control bar "
-                          "(implies --viz)")
-    out.add_argument("--no-log", action="store_true", help="no LOG(INFO) messages (LOG(ERROR) still shows)")
+                     help="pause after N iterations (0: before the first); go on from the page (implies --viz)")
+    out.add_argument("--verbose", action="store_true", help="also show the planners' LOG(INFO) messages")
     out.add_argument("--step-seconds", type=float, metavar="S",
-                     help="with --viz web: after planning, the robots drive the solution at S seconds per step "
+                     help="with --viz rerun: after planning, the robots drive the solution at S seconds per step "
                           "(default 0.05, the car's time step; 0: show the end at once)")
     out.add_argument("--name", help="run name, for the link and the recording (default: the config's file name, "
                                     "after PLANNER_ if given)")
@@ -237,8 +239,8 @@ def le_demo_args(a, config: str):
         d.append(f"--viz_step_seconds={a.step_seconds}")
     if a.pause_at is not None:
         d.append(f"--pause_at={a.pause_at}")
-    if a.no_log:
-        d.append("--minloglevel=1")
+    if a.verbose:
+        d.append("--verbose")
     # Components first, so that changes to their fields apply to the new one.
     d += [f"{k}.{getattr(a, k)}={{}}" for k in ("search", "abstraction", "robot") if getattr(a, k)]
     if a.robots is not None:
@@ -264,7 +266,7 @@ def cmd_run(argv, title=None) -> int:
     config = find_config(config_arg)
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", a.name or (f"{a.planner}_{config.stem}" if a.planner else config.stem))
     token = "le-" + uuid.uuid4().hex[:12]
-    viz = "none" if a.print_config else ("web" if a.pause_at is not None else a.viz)
+    viz = "none" if a.print_config else ("web" if a.pause_at is not None and a.viz in ("none", "save") else a.viz)
     title = a.title or shlex.join(["./le", "run", *argv])
     launch = ["python3", "scripts/le_launch.py", "run", "--name", name, "--viz", viz, "--token", token,
               "--title=" + title] + (["--no-build"] if a.no_build else []) + (["--print-only"] if a.print_config else [])
@@ -299,13 +301,18 @@ def cmd_runs(argv) -> int:
     if not runs:
         print("No saved run. Every ./le run saves one in out/runs/.")
         return 0
-    print(f"{'NAME':24} {'STATUS':11} {'SECONDS':>8} {'ITER':>7} RECORDING  COMMAND")
+    print(f"{'NAME':24} {'STATUS':11} {'SECONDS':>8} {'ITER':>7} VIEW   COMMAND")
     for d in runs:
         r = read_result(d)
         cmd = (d / "command.txt").read_text().strip() if (d / "command.txt").is_file() else ""
         print(f"{d.name:24} {r.get('status', 'running?'):11} {float(r.get('seconds', 0)):8.2f} "
-              f"{r.get('iterations', ''):>7} {'yes' if (d / 'recording.rrd').is_file() else '-':10} {cmd}")
+              f"{r.get('iterations', ''):>7} {viewable(d):6} {cmd}")
     return 0
+
+
+def viewable(d: Path) -> str:
+    """What ./le view shows of a saved run: its trace, a Rerun recording, or nothing."""
+    return "trace" if (d / "trace.jsonl").is_file() else "rrd" if (d / "recording.rrd").is_file() else "-"
 
 
 def cmd_again(argv) -> int:
@@ -317,9 +324,9 @@ def cmd_again(argv) -> int:
                                             "field=value changes, it keeps the seed and the time limit.")
     p.add_argument("name")
     p.add_argument("--until", type=int, metavar="N", help="stop after iteration N")
-    p.add_argument("--viz", choices=["none", "web", "save"], default="web", help="default: web")
+    p.add_argument("--viz", choices=["none", "web", "save", "rerun"], default="web", help="default: web")
     p.add_argument("--pause-at", type=int, metavar="N", help="pause after N iterations")
-    p.add_argument("--no-log", action="store_true")
+    p.add_argument("--verbose", action="store_true", help="also show the planners' LOG(INFO) messages")
     p.add_argument("--as", dest="as_name", metavar="NAME", help="save the new run under this name "
                                                                  "(default: NAME-again)")
     a, changes = p.parse_known_args(argv)
@@ -341,7 +348,7 @@ def cmd_again(argv) -> int:
     elif not changes:
         flags += ["--max-iterations", str(iterations), "--deterministic"]
     flags += ["--viz", a.viz] + (["--pause-at", str(a.pause_at)] if a.pause_at is not None else [])
-    flags += ["--no-log"] if a.no_log else []
+    flags += ["--verbose"] if a.verbose else []
     # A copy: the new run's out/runs/ folder must not be the one it reads.
     config = ROOT / "out" / ".le" / f"again_{a.name}.conf"
     config.parent.mkdir(parents=True, exist_ok=True)
@@ -458,15 +465,20 @@ def cmd_view(argv) -> int:
     p = argparse.ArgumentParser(prog="le view", description="Show a saved run (./le runs) or a recording (.rrd) "
                                                             "in the browser.")
     p.add_argument("file", metavar="NAME|FILE.rrd")
-    p.add_argument("--name", help="name for the link (default: the run's or the file's name)")
+    p.add_argument("--name", help="with FILE.rrd: name for the link (default: the run's or the file's name)")
     a = p.parse_args(argv)
     path = Path(a.file).resolve()
     if not path.is_file():
         d = SAVED / a.file
+        if (d / "trace.jsonl").is_file():
+            # The gateway shows a saved trace at /NAME/ for as long as it is kept.
+            ensure_workspace()
+            print(f"viewer:  http://localhost:{PORT}/{d.name}/")
+            return 0
         if (d / "recording.rrd").is_file():
             path = d / "recording.rrd"
         elif d.is_dir():
-            sys.exit(f"le: the run {a.file} has no recording: run it with --viz, or ./le again {a.file}")
+            sys.exit(f"le: the run {a.file} was not recorded: ./le again {a.file} runs it again with --viz")
         else:
             sys.exit(f"le: no saved run or file '{a.file}' (./le runs lists the saved runs)")
     name = a.name or (path.parent.name if path.name == "recording.rrd" else path.stem)

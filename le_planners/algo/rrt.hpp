@@ -1,8 +1,10 @@
 #pragma once
 // Kinodynamic RRT with feedback steering (LaValle & Kuffner, 2001); the
 // unguided baseline in [IROS14] and [JAIR18] (see docs/papers/README.md).
-// Standard library and glog: logs every iteration (LOG(INFO)).
+// Each iteration shows in the viewer (debug_draw.hpp): the sample, the nearest
+// vertex, and a note of how the extension went. Standard library and glog.
 
+#include "le_planners/algo/debug_draw.hpp"
 #include "le_planners/algo/nearest_neighbors.hpp"
 #include "le_planners/algo/random.hpp"
 #include "le_planners/algo/tree.hpp"
@@ -10,7 +12,7 @@
 
 #include <glog/logging.h>
 
-#include <iomanip>
+#include <string>
 #include <utility>
 
 namespace le_planners::algo
@@ -45,6 +47,7 @@ namespace le_planners::algo
                 LOG(ERROR) << "rrt: the start state is in collision";
                 return PlanStatus::kInvalidStart;
             }
+            debug::Layers({"sample", "nearest vertex", "goal sample"});
             TerminationClock clock(term);
             while(!Solved() && !clock.Tick())
                 Iterate(rng);
@@ -56,7 +59,7 @@ namespace le_planners::algo
             return Solved() ? PlanStatus::kSolved : PlanStatus::kNotSolved;
         }
 
-        /// One sample and one extension towards it. Logs what it did.
+        /// One sample and one extension towards it.
         void Iterate(Rng& rng)
         {
             ++iteration_;
@@ -72,12 +75,17 @@ namespace le_planners::algo
             ExtendStop why;
             ExtendFrom(vehicle_, tree_, nearest, XY(target), opt_.extend, rng,
                        [&](const int parent) { return AddVertex(parent); }, [&] { return Solved(); }, &why);
-            const Cfg& from = tree_[nearest].cfg;
-            // LOG_IF: no time to build the message when INFO is off (--minloglevel, ./le run --no-log).
-            LOG_IF(INFO, FLAGS_minloglevel <= google::GLOG_INFO) << std::fixed << std::setprecision(1) << "rrt iteration " << iteration_ << ": target ("
-                      << target[0] << ", " << target[1] << ")" << (goal ? " = goal" : "") << ", nearest vertex "
-                      << nearest << " (" << from[0] << ", " << from[1] << "): +" << tree_.Size() - before
-                      << " vertices, " << ToString(why);
+            if(debug::Enabled())
+            {
+                debug::Point(goal ? "goal sample" : "sample", XY(target));
+                debug::Point("nearest vertex", XY(tree_[nearest].cfg));
+                const int added = tree_.Size() - before;
+                debug::Note("Extended the nearest vertex, " + std::to_string(nearest) + ", towards the " +
+                            (goal ? "goal sample" : "sample") + ": " +
+                            (added == 0 ? "no new vertex" : added == 1 ? "1 new vertex" : std::to_string(added) + " new vertices") +
+                            " (" + ToString(why) + ").");
+                debug::Value("new vertices", added);
+            }
         }
 
         [[nodiscard]] bool              Solved() const { return solved_ != kNone; }

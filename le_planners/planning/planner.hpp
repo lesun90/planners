@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -33,6 +34,10 @@ namespace le_planners
         std::string          name;
         std::vector<Cfg>     cfgs;     // one per solution step
         std::vector<Polygon> shape;    // local frame
+        /// Display only (not in the fingerprint): the solid's height, and the
+        /// height of its base at each step (above 0 while it is carried).
+        double              height = 1.0;
+        std::vector<double> lift;
     };
 
     struct PlannerResult
@@ -42,10 +47,10 @@ namespace le_planners
         algo::TeamSolution     solution;  // one trajectory per robot
         algo::MultiAgentPaths  discrete_paths;  // discrete planners
         std::vector<Track>     tracks;
-        /// Display only (not in the fingerprint): the shape of each robot that has
-        /// no Vehicle (TAMP), in its local frame. Robots with a Vehicle are drawn
-        /// from Vehicle::VisualParts.
-        std::vector<std::vector<Polygon>> robot_shapes;
+        /// Display only (not in the fingerprint): how each robot that has no
+        /// Vehicle (TAMP) looks in a state of its trajectory. Robots with a
+        /// Vehicle are drawn from Vehicle::VisualParts.
+        std::vector<std::function<std::vector<VisualPart>(const State&)>> robot_looks;
         double                 seconds = 0;
         algo::Metrics          metrics;
         /// Anytime planners: the best cost each time it improved. Empty for a

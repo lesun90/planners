@@ -47,6 +47,10 @@ namespace le_demo
         /// "planning" (the start), "playing" (the solution) or "finished".
         void SetPhase(const std::string& phase);
 
+        /// Called on the planner thread before Tick waits (a pause): the
+        /// viewer's trace is written out then, so the page shows the pause.
+        std::function<void()> before_wait;
+
     private:
         enum class Mode
         {

@@ -25,6 +25,7 @@ cc_binary(
         "//le_planners/proto:config_cc_proto",
         "//le_planners/robots",
         "//le_planners/tamp",
+        "//le_planners/viz:trace",
         "@gflags",
         "@glog",
         "@protobuf",

@@ -11,10 +11,13 @@
 // configurations, not a simulated trajectory: the dynamics are those of the
 // connector.
 //
-// Standard library and glog: logs every iteration (LOG(INFO)).
+// Each iteration shows in the viewer (debug_draw.hpp): the sample, the
+// extension, the neighbourhood whose vertices may become the parent or be
+// rewired, and a note of what happened. Standard library and glog.
 
 #include "le_planners/algo/anytime.hpp"
 #include "le_planners/algo/connector.hpp"
+#include "le_planners/algo/debug_draw.hpp"
 #include "le_planners/algo/nearest_neighbors.hpp"
 #include "le_planners/algo/random.hpp"
 #include "le_planners/algo/tree.hpp"
@@ -24,8 +27,9 @@
 
 #include <algorithm>
 #include <cmath>
-#include <iomanip>
 #include <numbers>
+#include <sstream>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -75,6 +79,7 @@ namespace le_planners::algo
                 LOG(ERROR) << "rrt_star: the start state is in collision";
                 return PlanStatus::kInvalidStart;
             }
+            debug::Layers({"sample", "new vertex", "extension", "neighbourhood", "neighbours", "goal sample", "blocked"});
             TerminationClock clock(term);
             clock_ = &clock;
             while(!(opt_.stop_at_first_solution && Solved()) && !clock.Tick())
@@ -95,6 +100,7 @@ namespace le_planners::algo
         void Iterate(Rng& rng)
         {
             ++iteration_;
+            const bool show   = debug::Enabled();
             Cfg        target = vehicle_.SampleCfg(rng);
             const bool goal   = UniformReal(rng) < opt_.goal_bias;
             if(goal)
@@ -102,15 +108,29 @@ namespace le_planners::algo
                 target[0] = goal_.x;
                 target[1] = goal_.y;
             }
+            debug::Point(goal ? "goal sample" : "sample", XY(target));
             const int  nearest = nn_.Nearest([&](const int k) { return vehicle_.DistanceCfg(target, tree_[k].cfg); });
             const auto towards = connector_.Connect(tree_[nearest].cfg, target);
             const double len   = towards.Length();
             if(!std::isfinite(len) || len < kEpsilon)
-                return Log(goal, nearest, kNone, 0, "no connection");
+            {
+                if(show)
+                    debug::Note("Nearest vertex " + std::to_string(nearest) + " cannot reach the sample: nothing added.");
+                return;
+            }
             const Cfg  x_new = len > opt_.max_step ? towards.At(opt_.max_step) : target;
             const auto edge  = connector_.Connect(tree_[nearest].cfg, x_new);
             if(!PathFree(edge))
-                return Log(goal, nearest, kNone, 0, "blocked by an obstacle");
+            {
+                if(show)
+                {
+                    DrawPath("blocked", edge);
+                    debug::Note("Extension from vertex " + std::to_string(nearest) + " blocked: nothing added.");
+                }
+                return;
+            }
+            if(show)
+                DrawPath("extension", edge);
 
             // Choose the parent: the cheapest of the k nearest that reaches x_new.
             int    parent    = nearest;
@@ -157,9 +177,11 @@ namespace le_planners::algo
             rewired_ += rewired;
             if(PointDistance(XY(x_new), goal_.Center()) < goal_.radius)
                 goal_vertices_.push_back(vid);
+            const double best_before = BestCost();
             if(rewired > 0 || (!goal_vertices_.empty() && goal_vertices_.back() == vid))
                 UpdateBest();
-            Log(goal, nearest, parent, rewired, "added");
+            if(show)
+                Show(vid, nearest, parent, near, rewired, best_before);
         }
 
         [[nodiscard]] bool   Solved() const { return best_ != kNone; }
@@ -250,22 +272,71 @@ namespace le_planners::algo
                 if(best_ == kNone || tree_[g].g_cost < tree_[best_].g_cost)
                     best_ = g;
             const double seconds = clock_ ? clock_->ElapsedSeconds() : 0;
-            if(trace_.Improve(seconds, iteration_, BestCost()))
-            {
-                LOG_IF(INFO, FLAGS_minloglevel <= google::GLOG_INFO)
-                    << "rrt_star iteration " << iteration_ << ": better solution, cost " << BestCost();
-                if(observer.on_solution_improved)
-                    observer.on_solution_improved(tree_, best_, BestCost());
-            }
+            if(trace_.Improve(seconds, iteration_, BestCost()) && observer.on_solution_improved)
+                observer.on_solution_improved(tree_, best_, BestCost());
         }
 
-        void Log(const bool goal, const int nearest, const int parent, const int rewired, const char* what) const
+        /// Draws `path` (a connector's) as a polyline on `layer`: points along
+        /// it, without those on a straight stretch.
+        template <typename Path>
+        void DrawPath(const std::string_view layer, const Path& path) const
         {
-            // LOG_IF: no time to build the message when INFO is off (--minloglevel, ./le run --no-log).
-            LOG_IF(INFO, FLAGS_minloglevel <= google::GLOG_INFO)
-                << std::fixed << std::setprecision(1) << "rrt_star iteration " << iteration_ << (goal ? " (goal)" : "")
-                << ": nearest vertex " << nearest << ", " << what
-                << (parent >= 0 ? ", parent " + std::to_string(parent) + ", rewired " + std::to_string(rewired) : "");
+            const double        len = path.Length();
+            const int           n   = std::clamp(static_cast<int>(std::ceil(len / opt_.check_step)), 1, 32);
+            std::vector<Point2> pts{XY(path.At(0))};
+            for(int k = 1; k <= n; ++k)
+            {
+                const Point2 p = XY(path.At(len * k / n));
+                if(pts.size() >= 2)
+                {
+                    const Point2& a = pts[pts.size() - 2];
+                    const Point2& b = pts.back();
+                    if(std::abs((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])) < 1e-9 * (1 + len * len))
+                        pts.back() = p;  // b is on the line from a to p
+                    else
+                        pts.push_back(p);
+                }
+                else
+                    pts.push_back(p);
+            }
+            debug::Path(layer, pts);
+        }
+
+        /// What an iteration that added vertex `vid` did, for the viewer.
+        void Show(const int vid, const int nearest, const int parent, const std::vector<int>& near, const int rewired,
+                  const double best_before) const
+        {
+            const Point2 at = XY(tree_[vid].cfg);
+            debug::Point("new vertex", at);
+            if(!near.empty())
+            {
+                std::vector<Point2> pts;
+                double              radius = 0;
+                for(const int q : near)
+                {
+                    pts.push_back(XY(tree_[q].cfg));
+                    radius = std::max(radius, PointDistance(at, pts.back()));
+                }
+                debug::Circle("neighbourhood", at, radius);
+                debug::Points("neighbours", pts);
+            }
+            std::ostringstream note;
+            note.precision(4);
+            note << "New vertex " << vid << ", " << (parent == nearest ? "from the nearest vertex" : "not from the nearest vertex")
+                 << ": its parent " << parent;
+            if(near.size() > 1)
+                note << " is the cheapest way in among its " << near.size() << " neighbours";
+            note << ".";
+            if(rewired > 0)
+                note << " " << rewired << (rewired == 1 ? " neighbour is" : " neighbours are") << " cheaper through it: rewired.";
+            if(BestCost() < best_before)
+                note << (std::isfinite(best_before) ? " Better solution: cost " : " First solution: cost ") << BestCost() << ".";
+            debug::Note(note.str());
+            debug::Value("cost to come", tree_[vid].g_cost);
+            debug::Value("neighbours (k)", static_cast<long>(near.size()));
+            debug::Value("rewired", rewired);
+            if(BestCost() < best_before)
+                debug::Context("best cost", BestCost());
         }
 
         V&                      vehicle_;

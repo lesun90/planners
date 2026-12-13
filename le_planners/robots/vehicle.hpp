@@ -19,15 +19,18 @@ namespace le_planners
     using algo::Rng;
     using algo::State;
 
-    /// A solid piece of a vehicle, for display only: a box (body, trailer link)
-    /// or a wheel (a cylinder whose axis is the part's local y axis), placed in
-    /// the world. 3-D viewers draw a vehicle as its parts.
+    /// A solid piece of a vehicle, for display only: a box (body, trailer link,
+    /// arm), a wheel (a cylinder whose axis is the part's local y axis) or a
+    /// cylinder standing upright (a round body, a gripper plate), placed in the
+    /// world. 3-D viewers draw a vehicle as its parts; the first part is the
+    /// body.
     struct VisualPart
     {
         enum class Shape
         {
             kBox,
-            kWheel
+            kWheel,
+            kCylinder,  ///< axis vertical; length = width = diameter
         };
         std::string name;  ///< the same piece has the same name in every state
         Shape       shape  = Shape::kBox;

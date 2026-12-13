@@ -80,6 +80,12 @@ namespace le_demo
             mode_ = Mode::kPaused;
         if(mode_ == Mode::kPaused)
         {
+            if(before_wait)
+            {
+                lock.unlock();
+                before_wait();
+                lock.lock();
+            }
             waiting_     = true;
             pause_start_ = Clock::now();
             // Ctrl-C must end a pause too, so look at stopped_ now and then.

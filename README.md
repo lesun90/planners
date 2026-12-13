@@ -20,9 +20,9 @@ You need only Docker. The first command builds the Docker image. This occurs one
 
 The command shows a link, for example `http://localhost:9090/coop_icaps17/`. Open the link in a browser.
 
-- The view shows the scene, the roadmap and the tree while the planner runs. After planning, the robots move along the solution to their goals.
-- The **Log** panel shows the planner's messages.
-- Push Ctrl-C to stop. The first Ctrl-C stops the planner. The next Ctrl-C closes the page.
+- The view shows the scene, the roadmap and the tree while the planner runs. **Play solution** moves the robots along the solution to their goals.
+- The play bar steps through the run one iteration at a time. The panel on the right says what the iteration did.
+- Push Ctrl-C to stop the planner. The page stays open, and shows the saved run.
 
 The papers compare these algorithms with the baselines `rrt`, `centralized`, `priority` and `priority_rrt`. Each baseline has a config in `configs/`. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
 
@@ -30,7 +30,7 @@ The framework also has `rrt_star`, an anytime RRT*: it makes its path shorter un
 
 ```bash
 ./le run configs/rrt_star.conf --viz
-./le run configs/rrt_star.conf --viz connector.dubins={}   # a car that drives forward only
+./le run configs/rrt_star.conf --viz connector.dubins={}   # forward only, with a turning radius
 ```
 
 ## Use the framework
@@ -60,49 +60,70 @@ The exit code is 0 if the planner finds a solution, 2 if not, and 1 for an error
 ### View a run
 
 - `--viz`: show the run live in the browser.
-- `--viz save`: record the run. Do not show it.
+- `--viz save`: record the run. Do not show it. `./le view NAME` shows it later.
+- `--viz rerun`: show the run in the Rerun viewer, on a timeline in seconds.
 - `http://localhost:9090/` lists the open runs and the saved runs.
 
-The page has one 3-D view, a **Log** panel, a **Best cost** panel and a **Result** panel. The timeline shows the seconds from the start of the run. Move the time cursor back to see the tree at an earlier time. The Log panel then shows the messages up to that time.
+The page has four parts:
 
-A planner that changes its tree (RRT* rewires it) shows the tree as it was at the time cursor. An anytime planner also shows its best path so far, and the Best cost panel shows its cost over time.
+| Part | What it shows |
+|---|---|
+| View | The scene in 3-D. Drag to turn it, right-drag to move it, scroll to zoom. **2D** looks from straight above (key T). |
+| Layers (left) | A switch for each thing drawn: obstacles, the tree, the best path, and the planner's own drawings. The list is also the legend. |
+| Details (right) | What the iteration did, in the planner's words. *This iteration* has its values. *Context* has what holds at this iteration, such as the current action. *Run* has the result. |
+| Play bar (bottom) | The iteration number. Step back and forward (← →, Shift for 100), play at a speed, or drag the slider. Green ticks mark better solutions. **Play solution** drives the robots along the solution. |
+
+Each robot is drawn as its model: a car on four wheels whose front wheels steer, a car with trailers, the TAMP robot with the arm that picks objects up, or the round robot (`disc`) that RRT* plans for.
+
+The view shows the tree as it was at that iteration, so a tree that rewires (RRT*) loses edges too. The edges that the iteration added are orange. The edges that it removed are red.
+
+The run is saved as `out/runs/<name>/trace.jsonl`: one event per line, in iteration order (see [`trace_writer.hpp`](le_planners/viz/trace_writer.hpp)). The planner's drawings and notes stop after 16 MB, which RRT* reaches in about 60,000 iterations. The tree is always complete.
 
 To use a port other than 9090, set `LE_VIZ_PORT`.
 
 ### Debug a planner
 
-The control bar above the view controls the planner:
+An algorithm shows what each iteration did with [`algo/debug_draw.hpp`](le_planners/algo/debug_draw.hpp). It draws on the view and writes in the Details panel:
 
-| Button | Effect |
-|---|---|
-| Pause | Stop before the next iteration. |
-| Step N | Do N iterations, then pause. Enter in the number box does the same. |
-| Continue | Continue the run. |
-| Stop | Stop the planner, as Ctrl-C does. |
+```cpp
+namespace debug = le_planners::algo::debug;
+debug::Layers({"sample", "neighbourhood"});        // once, before the first iteration
+debug::Point("sample", XY(target));                // also Points, Line, Path, Label
+debug::Circle("neighbourhood", XY(x_new), radius); // RRT*: the vertices it may rewire
+debug::Note("New vertex 12: 2 neighbours rewired.");
+debug::Value("rewired", 2);                        // this iteration only
+debug::Context("action", "pick up object 0");      // holds until it is set again
+```
+
+- A drawing belongs to the iteration that makes it. Each layer gets a colour and a switch in the Layers panel.
+- `Context` is for what holds over many iterations: the task action that a tree extension serves (TAMP shows its action and its action plan), a phase, the best cost.
+- Without a viewer the calls do nothing. Put work done only for the viewer, such as building a string, inside `if(debug::Enabled())`.
+- [`algo/rrt.hpp`](le_planners/algo/rrt.hpp), [`algo/rrt_star.hpp`](le_planners/algo/rrt_star.hpp) and [`tamp/tamp_planner.cpp`](le_planners/tamp/tamp_planner.cpp) are examples.
+
+While the planner runs, the top bar has **Pause**, **Continue** and **Stop**. When the planner is paused at the last iteration, → runs one more iteration.
 
 - `--pause-at N`: pause after N iterations. `--pause-at 0` pauses before the first iteration.
 - When the planner pauses, the time limit stops too.
-- Write messages with `LOG(INFO)` and `LOG(ERROR)` (glog). They show in the terminal and in the Log panel, at their time. `algo/rrt.hpp` shows an example: one message for each iteration.
-- `--no-log`: do not show `LOG(INFO)` messages. `LOG(ERROR)` messages always show.
+- The terminal shows only the result. `--verbose` also shows the `LOG(INFO)` messages. `LOG(WARNING)` and `LOG(ERROR)` messages always show.
 
 ```bash
-./le run configs/rrt.conf --pause-at 100      # pause after iteration 100
-./le run configs/rrt.conf --no-log            # no messages
+./le run configs/rrt_star.conf --pause-at 100   # pause after iteration 100
+./le run configs/rrt.conf --verbose             # with the LOG(INFO) messages
 ```
 
 ### Saved runs
 
-Each run is saved in `out/runs/<name>/`: the config, the seed, the result and the command. A run with `--viz` also has its recording.
+Each run is saved in `out/runs/<name>/`: the config, the seed, the result and the command. A run with `--viz` or `--viz save` also has its trace.
 
 ```bash
 ./le runs                       # list the saved runs
-./le view coop_icaps17          # show the recording of a saved run
+./le view coop_icaps17          # show a saved run in the browser
 ./le again coop_icaps17         # do the same run again, iteration for iteration
 ./le again rrt --until 500      # do the same run again, and stop after iteration 500
 ./le again rrt goal_bias=0.2    # do the run again with a change
 ```
 
-`./le again` uses the same config, seed and number of iterations. It does not use the time limit, so the run is the same on all computers. The Open button on `http://localhost:9090/` also shows a recording.
+`./le again` uses the same config, seed and number of iterations. It does not use the time limit, so the run is the same on all computers. The Open button on `http://localhost:9090/` also shows a saved run.
 
 ### Make a scene
 
@@ -127,7 +148,7 @@ termination { max_seconds: 120 }
 scene { multi_robot { scene_file: "data/multi_robot/case1/case1.txt" query_file: "data/multi_robot/case1/case1query0.txt" } }
 
 coop {
-  robot { car {} }                     # car | snake | bullet_car
+  robot { car {} }                     # car | snake | bullet_car | disc
   abstraction { prm {} }               # prm | tri
   search { coop_astar { depth: 5 } }   # coop_astar | sipp | pas
   min_steps: 20
@@ -146,7 +167,7 @@ One command makes a new planner that builds, runs, shows in the viewer and goes 
 ./le run configs/foo.conf --viz
 ```
 
-It writes the algorithm (`le_planners/algo/foo.hpp`, a tree search to start from), the planner, the config message, a demo config and a test. It also adds the planner to `run_config.proto` and to the BUILD files. A new algorithm starts in `Iterate()`.
+It writes the algorithm (`le_planners/algo/foo.hpp`, a tree search to start from), the planner, the config message, a demo config and a test. It also adds the planner to `run_config.proto` and to the BUILD files. A new algorithm starts in `Iterate()`, which already shows its sample and nearest vertex in the viewer ([Debug a planner](#debug-a-planner)).
 
 The tree hooks (`TreeObserver` in [`algo/tree.hpp`](le_planners/algo/tree.hpp)) send the tree to the viewer: new vertices, vertices that get a new parent (`Reparent`), and better solutions. An anytime planner records its best cost in a `CostTrace` ([`algo/anytime.hpp`](le_planners/algo/anytime.hpp)) and gives it to `Finish`. Then the viewer and `./le bench` show its cost over time. [`algo/rrt_star.hpp`](le_planners/algo/rrt_star.hpp) uses all of them.
 

@@ -611,22 +611,29 @@ namespace le_planners::viz
                         LogParts(static_cast<int>(r), vehicles[r]->VisualParts(s));
                     }
                     else
-                        LogShape(static_cast<int>(r), r < res.robot_shapes.size() ? res.robot_shapes[r] : std::vector<Polygon>{}, c);
+                    {
+                        State s = k < t.states.size() ? t.states[k] : State{c[0], c[1], c[2]};
+                        if(r < res.robot_looks.size() && res.robot_looks[r])
+                            LogParts(static_cast<int>(r), res.robot_looks[r](s));
+                        else
+                            LogPlaceholder(static_cast<int>(r), c);
+                    }
                 }
                 for(const auto& track : res.tracks)
                 {
                     if(track.cfgs.empty())
                         continue;
-                    const auto&       c    = track.cfgs[std::min(i, track.cfgs.size() - 1)];
+                    const std::size_t k    = std::min(i, track.cfgs.size() - 1);
+                    const auto&       c    = track.cfgs[k];
                     const std::string path = "world/objects/" + track.name;
                     if(logged_.insert(path).second)
                     {
                         Mesh m;
                         for(const auto& p : track.shape)
-                            m.Prism(p.Vertices(), 0, 1.0, true);
+                            m.Prism(p.Vertices(), 0, track.height, true);
                         streams_.LogStatic(path, m.Build(kObject));
                     }
-                    streams_.Log(path, Pose(c[0], c[1], 0, c[2]));
+                    streams_.Log(path, Pose(c[0], c[1], k < track.lift.size() ? track.lift[k] : 0.0, c[2]));
                 }
             }
 
@@ -644,6 +651,14 @@ namespace le_planners::viz
                         Mesh m;
                         if(p.shape == VisualPart::Shape::kWheel)
                             m.Wheel(p.length / 2, p.width);
+                        else if(p.shape == VisualPart::Shape::kCylinder)
+                        {
+                            std::vector<Point2> ring;
+                            for(int a = 0; a < 24; ++a)
+                                ring.push_back({0.5 * p.length * std::cos(2 * std::numbers::pi * a / 24),
+                                                0.5 * p.width * std::sin(2 * std::numbers::pi * a / 24)});
+                            m.Prism(std::move(ring), -p.height / 2, p.height / 2, true);
+                        }
                         else
                             m.Box(p.length, p.width, p.height);
                         streams_.LogStatic(path, m.Build(p.shape == VisualPart::Shape::kWheel ? kWheel : kBody));
@@ -666,14 +681,10 @@ namespace le_planners::viz
                 }
             }
 
-            /// A robot without a Vehicle: its shape (local frame) as boxes on wheels, placed at `c`.
-            void LogShape(const int r, std::vector<Polygon> shape, const Cfg& c)
+            /// A robot with neither a Vehicle nor a look: a 2 x 1 box on wheels at `c`.
+            void LogPlaceholder(const int r, const Cfg& c)
             {
-                if(shape.empty())
-                    shape.push_back(Polygon::FromBox(-1, -0.5, 1, 0.5));
-                for(auto& p : shape)
-                    p = p.Transformed(c);
-                LogParts(r, BoxesOnWheels(shape, c[2]));
+                LogParts(r, BoxesOnWheels({Polygon::FromBox(-1, -0.5, 1, 0.5).Transformed(c)}, c[2]));
             }
 
             /// The edges of one robot's tree, for trees that rewire: they are drawn

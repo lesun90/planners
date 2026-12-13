@@ -2,17 +2,20 @@
 """Viewer gateway: one web address for every `./le run --viz`, and the scene editor.
 
   http://localhost:9090/                  the open runs and the saved runs (out/runs/)
-  http://localhost:9090/<name>/           run <name>: a control bar over its Rerun viewer
-  http://localhost:9090/<name>/viewer/    the Rerun web viewer alone
+  http://localhost:9090/<name>/           run <name> in the viewer (scripts/le_viewer.html)
+  http://localhost:9090/<name>/trace      ?from=BYTES: the run's trace from there on, whole lines
   http://localhost:9090/<name>/control    GET: the planner's state; POST ?cmd=pause|step&n=N|continue|stop
   http://localhost:9090/edit/             the scene editor (scripts/le_editor.html)
 
-Each run starts its own Rerun viewer server (`rerun --serve-web`, inside this
-container, on free ports) and registers it with a file in RUNS (see
-scripts/le_launch.py). This gateway forwards /<name>/viewer/ to that viewer's web
-page and /<name>/ws to its data stream, and /<name>/control to le_demo's control
-socket. A run whose launcher has exited is dropped and its viewer stopped, so a
-link lives exactly as long as its run's command.
+A run (./le run --viz) registers itself with a file in RUNS while it plans
+(scripts/le_launch.py): its trace, out/runs/<name>/trace.jsonl, which le_demo
+writes as it goes, and le_demo's control socket. Once it is done, /<name>/
+shows the saved trace: the link keeps working.
+
+Runs with --viz=rerun use the Rerun viewer instead: each starts its own Rerun
+viewer server (`rerun --serve-web`, on free ports). Then /<name>/ is a control
+bar over it, /<name>/viewer/ the Rerun web viewer alone, /<name>/ws its data
+stream; such a link lives as long as its run's command.
 
 The Open buttons (a saved run) and the editor's Run button start le_launch.py
 here. Nobody holds Ctrl-C for those: such a run ends when no browser has had its
@@ -40,6 +43,9 @@ LOGS = RUNS.parent / "logs"
 SAVED = Path("out/runs")
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
 EDITOR = Path(__file__).with_name("le_editor.html")
+VIEWER = Path(__file__).with_name("le_viewer.html")
+TRACE = "trace.jsonl"     # in a run's out/runs/<name>/
+CHUNK = 4 << 20           # bytes of trace per answer: the page shows its progress
 IDLE = 600  # seconds without a browser before a run started here is stopped
 
 SPAWNED = {}  # token -> subprocess.Popen: the runs this gateway started
@@ -131,6 +137,10 @@ def spawn_state(token: str) -> dict:
             return {"url": f"/{quote(r['name'])}/"}
     log = LOGS / f"{token}.log"
     text = log.read_text(errors="replace") if log.is_file() else ""
+    # A fast run may be over already: its page shows the saved trace.
+    if m := re.search(r"^viewer:\s+\S*?/([A-Za-z0-9_.-]+)/$", text, re.M):
+        if saved_trace(m.group(1)).is_file():
+            return {"url": f"/{quote(m.group(1))}/"}
     proc = SPAWNED.get(token)
     if proc is None or proc.poll() is not None:
         return {"error": text[-3000:] or "the run ended"}
@@ -144,7 +154,8 @@ def saved_runs() -> list:
     for d in SAVED.glob("*") if SAVED.is_dir() else []:
         if not (d / "config.conf").is_file():
             continue
-        r = {"name": d.name, "time": d.stat().st_mtime, "recording": (d / "recording.rrd").is_file()}
+        r = {"name": d.name, "time": d.stat().st_mtime, "recording": (d / "recording.rrd").is_file(),
+             "trace": (d / TRACE).is_file()}
         if (d / "result.txt").is_file():
             for line in (d / "result.txt").read_text().splitlines():
                 m = re.match(r'^(\w+): "?([^"]*)"?$', line.strip())
@@ -199,7 +210,8 @@ def index_page() -> bytes:
             f'<td class="num">{float(r.get("seconds", 0)):.2f}</td><td class="num">{html.escape(r.get("iterations", ""))}</td>'
             f'<td><code>{html.escape(r.get("command", ""))}</code></td>'
             f'<td class="muted">{time.strftime("%m-%d %H:%M", time.localtime(r["time"]))}</td>'
-            + (f'<td><button onclick="openRun(this, {html.escape(json.dumps(r["name"]))})">Open</button></td>'
+            + (f'<td><a href="/{quote(r["name"])}/">Open</a></td>' if r["trace"] else
+               f'<td><button onclick="openRun(this, {html.escape(json.dumps(r["name"]))})">Open</button></td>'
                if r["recording"] else '<td class="muted" title="run it with --viz to record it">no recording</td>')
             + "</tr>" for r in saved)
         body += ("<table><tr><th>Run</th><th>Status</th><th>Seconds</th><th>Iterations</th><th>Command</th>"
@@ -303,6 +315,28 @@ async def control(run: dict, line: str) -> tuple:
         return "200 OK", reply.strip() or b'{"phase": "finished"}'
     except (OSError, asyncio.TimeoutError):
         return "200 OK", b'{"phase": "finished", "state": "running", "iteration": 0, "left": 0}'
+
+
+def saved_trace(name: str) -> Path:
+    return SAVED / name / TRACE
+
+
+async def send_trace(writer, path: Path, start: int, live: bool):
+    """The trace from byte `start` on, up to CHUNK bytes and the end of a line."""
+    try:
+        st = path.stat()
+        with path.open("rb") as f:
+            f.seek(start)
+            data = f.read(CHUNK)
+    except OSError:
+        return await respond(writer, "404 Not Found", b"no trace", "text/plain")
+    if not data.endswith(b"\n"):
+        data = data[:data.rfind(b"\n") + 1]  # the planner is writing the rest
+    head = ["HTTP/1.1 200 OK", "Content-Type: text/plain; charset=utf-8", f"Content-Length: {len(data)}",
+            f"X-Trace-Id: {st.st_dev}-{st.st_ino}", f"X-Trace-Size: {st.st_size}", f"X-Live: {int(live)}",
+            "Cache-Control: no-store", "Connection: close"]
+    writer.write(("\r\n".join(head) + "\r\n\r\n").encode() + data)
+    await writer.drain()
 
 
 def gone_page(name: str) -> bytes:
@@ -575,9 +609,29 @@ async def handle(reader, writer):
             return await editor(writer, method, path, query, await read_body(reader, lines))
         name, _, rest = path.lstrip("/").partition("/")
         run = live_runs().get(name) if NAME.match(name) else None
-        if run is None:
-            return await respond(writer, "404 Not Found", gone_page(name))
         rest = "/" + rest
+        if run is None or "trace" in run:
+            # The viewer: of a run that plans (its trace grows), or of a saved run.
+            trace = Path(run["trace"]) if run else saved_trace(name)
+            if not NAME.match(name) or not trace.is_file():
+                return await respond(writer, "404 Not Found", gone_page(name))
+            if path == f"/{name}":
+                return await redirect(writer, f"/{quote(name)}/")
+            if rest == "/":
+                return await respond(writer, "200 OK", VIEWER.read_bytes())
+            if rest == "/trace":
+                LAST_SEEN[name] = time.time()
+                start = max(0, int(query.get("from", ["0"])[0] or 0))
+                return await send_trace(writer, trace, start, run is not None)
+            if rest == "/control" and run is not None:
+                cmd = "status"
+                if method == "POST":
+                    cmd = query.get("cmd", ["status"])[0]
+                    if cmd == "step":
+                        cmd += " " + str(max(1, int(query.get("n", ["1"])[0] or 1)))
+                status, body = await control(run, cmd)
+                return await respond(writer, status, body, "application/json")
+            return await respond(writer, "404 Not Found", b"{}", "application/json")
         if rest == "/ws":
             return await proxy_websocket(reader, writer, run["ws_port"], lines, name)
         if rest == "/control":

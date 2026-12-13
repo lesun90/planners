@@ -1,4 +1,5 @@
 #include "le_planners/tamp/tamp_planner.hpp"
+#include "le_planners/algo/debug_draw.hpp"
 
 #include "le_planners/core/config.hpp"
 #include "le_planners/tamp/decomposition.hpp"
@@ -35,6 +36,44 @@ namespace le_planners::tamp
             const double x = algo::UniformReal(rng, b[0], b[2]);
             const double y = algo::UniformReal(rng, b[1], b[3]);
             return {x, y};
+        }
+
+        /// An action in words, for the viewer.
+        std::string Describe(const Action& a)
+        {
+            const auto n = [](const int i) { return std::to_string(i); };
+            switch(a.type)
+            {
+            case ActionType::kMove:
+                return "move from room " + n(a.from_room) + " to room " + n(a.to_room) + " through door " + n(a.door);
+            case ActionType::kMoveWithObject:
+                return "carry object " + n(a.object) + " from room " + n(a.from_room) + " to room " + n(a.to_room) +
+                       " through door " + n(a.door);
+            case ActionType::kPickup:
+                return "pick up object " + n(a.object) + " in room " + n(a.from_room);
+            case ActionType::kRelease:
+                return "put down object " + n(a.object) + " in room " + n(a.from_room);
+            }
+            return "?";
+        }
+
+        /// The actions of a plan, numbered, one per line.
+        std::string Describe(const ActionPlan& plan)
+        {
+            std::string out;
+            for(std::size_t i = 0; i < plan.actions.size(); ++i)
+                out += (i > 0 ? "\n" : "") + std::to_string(i + 1) + ". " + Describe(plan.actions[i]);
+            return out;
+        }
+
+        /// What one iteration did for its action: the viewer's details.
+        void ShowExpansion(const Action& a, const std::vector<Point2>& targets, const bool done)
+        {
+            algo::debug::Points("target", targets);
+            algo::debug::Note("Grew the tree towards " + std::to_string(targets.size()) + " targets for the action \"" +
+                              Describe(a) + "\": " + (done ? "done." : "not done yet."));
+            algo::debug::Value("targets", targets.size());
+            algo::debug::Value("action done", done ? "yes" : "no");
         }
     }
 
@@ -560,16 +599,26 @@ namespace le_planners::tamp
             }
             action_plan          = group->plan;
             const Action a       = group->plan.actions[0];
+            const bool   show    = algo::debug::Enabled();
+            if(show)
+            {
+                algo::debug::Context("action", Describe(a));
+                algo::debug::Context("action plan", Describe(group->plan));
+                algo::debug::Value("group", pos);
+            }
             for(auto& rg : group->avail)
                 ReadyForNewAction(rg, &a);
             const std::size_t nr_start = group->avail.size();
             bool              failed   = false;
             bool              adone    = false;
+            std::vector<Point2> targets;
             const int nr_iters = static_cast<int>(algo::UniformInt(rng, kMinItersAction, kMaxItersAction));
             for(int i = 0; i < nr_iters && !adone && self.vid_at_goal_ < 0; ++i)
             {
                 Point2    target{};
                 const int vid = SelectTargetAndVertex(*group, a, target, rng);
+                if(show)
+                    targets.push_back(target);
                 adone         = ExpandFrom(vid, target, a, rng);
                 if(i > 10 && group->avail.size() == nr_start)
                 {
@@ -579,6 +628,12 @@ namespace le_planners::tamp
                     failed = true;
                     break;
                 }
+            }
+            if(show)
+            {
+                ShowExpansion(a, targets, adone);
+                if(failed)
+                    algo::debug::Note("The tree did not reach a new region group: the group is penalised.");
             }
             if(!adone)
             {
@@ -628,14 +683,22 @@ namespace le_planners::tamp
             for(auto& rg : g->avail)
                 ReadyForNewAction(rg, &a);
             action_plan.actions = {a};
+            const bool show     = algo::debug::Enabled();
+            if(show)
+                algo::debug::Context("action", Describe(a));
             const int nr_iters  = static_cast<int>(algo::UniformInt(rng, kMinItersAction, kMaxItersAction));
             bool      adone     = false;
+            std::vector<Point2> targets;
             for(int i = 0; i < nr_iters && !adone && self.vid_at_goal_ < 0; ++i)
             {
                 const Point2 target = SelectTarget(a, rng);
                 const int    vid    = NearestOf(g->vids, target);
+                if(show)
+                    targets.push_back(target);
                 adone               = ExpandFrom(vid, target, a, rng);
             }
+            if(show)
+                ShowExpansion(a, targets, adone);
             if(auto& c = costs.at(a); c < INT_MAX / kCostPenalty)
                 c *= kCostPenalty;
             return true;
@@ -657,12 +720,23 @@ namespace le_planners::tamp
                 return true;  // this group is past the end of the plan
             index_in_plan  = g->one_index;
             const Action a = action_plan.actions[static_cast<std::size_t>(g->one_index)];
+            const bool   show = algo::debug::Enabled();
+            if(show)
+            {
+                algo::debug::Context("action", Describe(a));
+                algo::debug::Context("action plan", Describe(action_plan));
+            }
             bool         adone = false;
+            std::vector<Point2> targets;
             for(int i = 0; i < 200 && !adone && self.vid_at_goal_ < 0; ++i)
             {
                 const Point2 target = SelectTarget(a, rng);
+                if(show)
+                    targets.push_back(target);
                 adone               = ExpandFrom(NearestOf(g->vids, target), target, a, rng);
             }
+            if(show)
+                ShowExpansion(a, targets, adone);
             return true;
         }
     };
@@ -682,6 +756,7 @@ namespace le_planners::tamp
     {
         if(impl_->opt.mode == TampMode::kSmap && impl_->groups.size() == 1 && impl_->groups[0]->smap_actions.empty())
             impl_->SmapNewActionPlan(*impl_->groups[0], rng);
+        algo::debug::Layers({"target"});
         algo::TerminationClock clock(term);
         while(!Solved() && !clock.Tick())
         {

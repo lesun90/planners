@@ -3,6 +3,7 @@
 //
 //   le_demo --config=configs/rrt.conf
 //   le_demo --config=configs/scenarios/case1.conf --planner=coord --seed=3 --time=30
+//   le_demo --config=configs/rrt_star.conf --trace=out/t.jsonl (for the web viewer, scripts/le_viewer.html)
 //   le_demo --config=configs/coop.conf --viz=connect           (Rerun viewer on the host)
 //   le_demo --config=configs/rrt.conf goal_bias=0.2 robot.car.max_velocity=6   (change fields)
 //   le_demo --list
@@ -19,6 +20,7 @@
 #include "le_planners/proto/result.pb.h"
 #include "le_planners/robots/vehicle.hpp"
 #include "le_planners/tamp/problem.hpp"
+#include "le_planners/viz/trace_writer.hpp"
 #ifdef LE_WITH_RERUN
 #include "le_planners/viz/rerun_listener.hpp"
 #endif
@@ -50,7 +52,10 @@ DEFINE_int64(max_iterations, -1, "Iteration limit (default: config, else unlimit
 DEFINE_bool(deterministic, false,
             "Ignore the time limit, so the result depends only on the seed and the iteration limit "
             "(needs --max_iterations or termination.max_iterations). Same as termination.deterministic");
-DEFINE_string(viz, "none", "Visualisation: none | spawn | connect | save");
+DEFINE_string(trace, "", "Write the run, iteration by iteration, to this file for the web viewer "
+                        "(scripts/le_viewer.html; ./le run --viz). Turns on the planners' debug drawing");
+DEFINE_bool(verbose, false, "Show LOG(INFO) messages (default: warnings and errors only)");
+DEFINE_string(viz, "none", "Rerun visualisation: none | spawn | connect | save");
 DEFINE_string(viz_addr, "", "Rerun viewer address for --viz=connect (default: $LE_RERUN_ADDR)");
 DEFINE_string(viz_save, "", "Output .rrd file for --viz=save (default: out/<planner>.rrd)");
 DEFINE_string(viz_record, "", "With --viz=connect or spawn: also record the run to this .rrd file");
@@ -63,7 +68,7 @@ DEFINE_string(describe, "", "Print the config message of a planner or component 
 DEFINE_bool(print_config, false, "Print the run configuration after the command-line changes, then exit");
 DEFINE_string(save_run, "", "Write the run's config (config.conf, with the seed) and result (result.txt) to this directory");
 DEFINE_int64(pause_at, -1, "Pause after this many iterations (0: before the first); needs --control to go on");
-DEFINE_string(control, "", "Unix socket for pause, step, continue and stop (the viewer page's control bar)");
+DEFINE_string(control, "", "Unix socket for pause, step, continue and stop (the viewer page)");
 
 namespace
 {
@@ -356,6 +361,15 @@ namespace
             control.Tick();
         };
 
+        std::unique_ptr<viz::TraceWriter> trace;
+        if(!FLAGS_trace.empty())
+        {
+            trace = std::make_unique<viz::TraceWriter>(FLAGS_trace);
+            trace->OnRun(planner_type, seed);
+            ctx.listeners.Add(trace.get());
+            control.before_wait = [&trace] { trace->Flush(); };
+        }
+
 #ifdef LE_WITH_RERUN
         std::unique_ptr<viz::Visualizer> viz;
         viz::RerunOptions vo;
@@ -382,20 +396,9 @@ namespace
                   << ", " << (deterministic ? std::string("no time limit (deterministic)")
                                             : std::to_string(ctx.termination.max_seconds) + " s");
         const PlannerResult res = planner->Solve(problem, ctx);
-        control.SetPhase("playing");
-
-        if(stop.reason == algo::StopReason::kTime || stop.reason == algo::StopReason::kRequested)
-        {
-            // A run saved by ./le (--save_run=out/runs/NAME) is replayed with ./le again NAME.
-            const std::string again =
-                FLAGS_save_run.empty()
-                    ? "le_demo --config=" + FLAGS_config + (FLAGS_planner.empty() ? "" : " --planner=" + FLAGS_planner) +
-                          " --seed=" + std::to_string(seed) +
-                          " --max_iterations=" + std::to_string(stop.ReplayMaxIterations()) + " --deterministic" + changes
-                    : "./le again " + std::filesystem::path(FLAGS_save_run).filename().string();
-            LOG(WARNING) << "stopped by " << (stop.reason == algo::StopReason::kTime ? "the time limit" : "a stop request")
-                         << ", so this result depends on machine speed. To reproduce it exactly:\n  " << again;
-        }
+        if(trace)
+            trace->Flush();
+        control.SetPhase(viz ? "playing" : "finished");
 
         std::cout << "planner:     " << res.planner << "\nstatus:      " << ToString(res.status) << "\nseconds:     "
                   << res.seconds << "\nseed:        " << seed << "\niterations:  " << stop.ticks
@@ -407,6 +410,19 @@ namespace
                       << res.cost_trace.size() << (res.cost_trace.size() == 1 ? " improvement)\n" : " improvements)\n");
         for(const auto& [k, v] : res.metrics.values)
             std::cout << "  " << std::left << std::setw(24) << k << v << "\n";
+        if(stop.reason == algo::StopReason::kTime || stop.reason == algo::StopReason::kRequested)
+        {
+            // Stopped by the clock: the result depends on machine speed. A run
+            // saved by ./le (--save_run=out/runs/NAME) is replayed with ./le again NAME.
+            const std::string again =
+                FLAGS_save_run.empty()
+                    ? "le_demo --config=" + FLAGS_config + (FLAGS_planner.empty() ? "" : " --planner=" + FLAGS_planner) +
+                          " --seed=" + std::to_string(seed) +
+                          " --max_iterations=" + std::to_string(stop.ReplayMaxIterations()) + " --deterministic" + changes
+                    : "./le again " + std::filesystem::path(FLAGS_save_run).filename().string();
+            std::cout << "stopped by " << (stop.reason == algo::StopReason::kTime ? "the time limit" : "a stop request")
+                      << "; to repeat it exactly: " << again << "\n";
+        }
         if(!FLAGS_result.empty())
             WriteResult(FLAGS_result, res, seed, stop);
         if(!FLAGS_save_run.empty())
@@ -433,8 +449,15 @@ int main(int argc, char** argv)
         "  field=value changes the config: seed=3, termination.max_seconds=30, coop.min_steps=30,\n"
         "  coop.search.sipp={}, robot.car.max_velocity=6 (a name that is not a RunConfig field belongs\n"
         "  to the selected planner). --describe=<planner or component> prints its fields.");
-    FLAGS_logtostderr = true;
+    FLAGS_logtostderr = true;  // to the terminal, never to log files
     gflags::ParseCommandLineFlags(&argc, &argv, true);
+    // The terminal shows warnings and errors, as plain lines; --verbose (or an
+    // explicit --minloglevel) shows LOG(INFO) too, with glog's prefix.
+    if(!FLAGS_verbose && gflags::GetCommandLineFlagInfoOrDie("minloglevel").is_default)
+    {
+        FLAGS_minloglevel = google::GLOG_WARNING;
+        FLAGS_log_prefix  = false;
+    }
     google::InitGoogleLogging(argv[0]);
     std::signal(SIGINT, [](int) { g_stop = true; });
     try

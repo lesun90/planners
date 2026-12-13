@@ -1,0 +1,25 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+# The debug drawing API and the trace the web viewer reads.
+cc_test(
+    name = "debug_draw_test",
+    size = "small",
+    srcs = ["debug_draw_test.cpp"],
+    deps = [
+        "//le_planners/algo",
+        "//tests/algo:test_main",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "trace_writer_test",
+    size = "small",
+    srcs = ["trace_writer_test.cpp"],
+    deps = [
+        "//le_planners/algo",
+        "//le_planners/viz:trace",
+        "//tests/algo:test_main",
+        "@googletest//:gtest",
+    ],
+)

@@ -32,6 +32,14 @@ message BulletCarOptions {
   optional double max_velocity = 3;         // 8
 }
 
+// A round robot that moves in any direction (holonomic): the model of
+// geometric planners such as RRT* with straight lines.
+message DiscOptions {
+  optional double radius = 1;               // 1.0
+  optional double max_velocity = 2;         // 4
+  optional double time_step = 3;            // 0.05
+}
+
 // The vehicle model of every robot. Unset: snake on follow scenes, else car.
 //   robot { car { max_velocity: 6 } }
 message RobotConfig {
@@ -39,5 +47,6 @@ message RobotConfig {
     CarOptions car = 1;
     SnakeOptions snake = 2;
     BulletCarOptions bullet_car = 3;        // needs --//:with_bullet
+    DiscOptions disc = 4;
   }
 }

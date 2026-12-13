@@ -16,7 +16,7 @@ There were three options:
 - (b) Kinodynamic rewiring: drive from the new parent to the child and accept it if it arrives near enough. A rewired child then has a different state, and its subtree is no longer a valid trajectory.
 - (c) A sparse kinodynamic planner (SST), which needs only forward simulation.
 
-The choice is (a). It is the textbook algorithm, it has the optimality guarantee, and its tests can be exact. The local planner is an extension point, the `Connector` concept ([`algo/connector.hpp`](../le_planners/algo/connector.hpp)): three members (`Connect`, `Length`, `At`). There are two connectors, straight lines and Dubins paths. A shooting connector for the car's dynamics, or (c), fits the same place. The `Vehicle` concept does not change.
+The choice is (a). It is the textbook algorithm, it has the optimality guarantee, and its tests can be exact. Its robot is the one the local planner describes: with straight lines, a round robot that moves in any direction, the `disc` vehicle ([`robots/disc.hpp`](../le_planners/robots/disc.hpp)). The demo and the benchmark use it, so the viewer does not show a car sliding sideways. The local planner is an extension point, the `Connector` concept ([`algo/connector.hpp`](../le_planners/algo/connector.hpp)): three members (`Connect`, `Length`, `At`). There are two connectors, straight lines and Dubins paths. A shooting connector for the car's dynamics, or (c), fits the same place. The `Vehicle` concept does not change.
 
 ### The algorithm
 
@@ -60,19 +60,19 @@ Median best cost over the 60 runs of each planner (all scenes):
 
 | planner | first solution (median) | cost at 0.5 s | cost at 5 s |
 |---|---|---|---|
-| rrt (kinodynamic) | 54 ms | 58.79 | 58.79 |
-| rrt_star_norewire | 1.5 ms | 57.44 | 57.35 |
-| rrt_star | 3.1 ms | 50.20 | 49.96 |
-| rrt_star_dubins | 3.6 ms | 51.44 | 51.02 |
+| rrt (kinodynamic, car) | 51 ms | 58.79 | 58.79 |
+| rrt_star_norewire | 1.7 ms | 58.11 | 58.09 |
+| rrt_star | 4.6 ms | 50.02 | 49.93 |
+| rrt_star_dubins | 15 ms | 52.09 | 51.82 |
 
-Per query, at 5 s, rrt_star is 11.2%, 10.5% and 14.8% cheaper than rrt_star_norewire (case1 q0, case1 q1, case2 q0).
+The RRT* variants plan for the round robot (`disc`, radius 1), rrt for the car. Per query, at 5 s, rrt_star is 10.1%, 9.8% and 15.1% cheaper than rrt_star_norewire (case1 q0, case1 q1, case2 q0).
 
 How to read it:
 
-- **The fair comparison is rrt_star against rrt_star_norewire.** They use the same sampling, the same connector and the same collision check; only choose-parent and rewiring differ. Rewiring makes the path 13% shorter. The first solution takes about twice as long (3.1 ms against 1.5 ms), because choose-parent checks more edges.
-- **rrt is not a fair baseline for the cost.** It plans a trajectory for the car's dynamics (PID steering, speed, steering angle), while rrt_star plans a path for the connector. Its first solution is slower (54 ms) and longer, but it is a trajectory the car can drive. RRT* with Dubins paths is the closest to it: a car that drives forward with a turning radius, without speed limits.
-- **Most of the gain comes early.** rrt_star is within 0.5% of its 5 s cost after 0.5 s. With straight lines and these open scenes, k-nearest RRT* gets close to the optimum fast, then improves slowly, as the theory says (the rate is about n^(-1/d)).
-- **The Dubins version costs about 2% more** than the straight lines. It must keep the turning radius, so this is expected.
+- **The fair comparison is rrt_star against rrt_star_norewire.** They use the same sampling, the same connector and the same collision check; only choose-parent and rewiring differ. Rewiring makes the path 14% shorter. The first solution takes almost three times as long (4.6 ms against 1.7 ms), because choose-parent checks more edges.
+- **rrt is not a fair baseline for the cost.** It plans a trajectory for the car's dynamics (PID steering, speed, steering angle), while rrt_star plans a path for the round robot. Its first solution is slower (51 ms) and longer, but it is a trajectory the car can drive. RRT* with Dubins paths is the closest to it: a robot that drives forward with a turning radius, without speed limits.
+- **Most of the gain comes early.** rrt_star is within 0.3% of its 5 s cost after 0.5 s. With straight lines and these open scenes, k-nearest RRT* gets close to the optimum fast, then improves slowly, as the theory says (the rate is about n^(-1/d)).
+- **The Dubins version costs 3 to 5% more** than the straight lines. It must keep the turning radius, so this is expected.
 - **The sanity checks pass**: the first solution takes milliseconds for every RRT* variant, and the cost goes down with time.
 
 ## 2. Friction log
@@ -112,6 +112,10 @@ Ranked by how much it helps the next new algorithm, divided by the effort. Evide
 | 12 | Benchmark | Ranking is by success and time only | `bench/report.cpp`, `Summarize` | optimizing planners | rank by cost at a time, as an option | S | left |
 | 13 | Benchmark | An A/B test of one field needs a bench file | `benchmarks/*.conf` with `set:` | quick experiments | `./le bench CONFIG --vary field=a,b` | M | left |
 | 14 | Framework | Kinodynamic RRT* (b) or SST (c) | Part 1 | dynamic models | a shooting connector, or SST | L | left |
+| 15 | Viz | One `LOG(INFO)` line per iteration fills the terminal, and RRT* does 100,000 iterations a second | `algo/rrt.hpp`, `apps/le_demo/main.cpp` | everyone who runs a planner | quiet terminal by default, `--verbose`; per-iteration words go to the viewer | S | done |
+| 16 | Viz | The viewer's axis is seconds, so the iterations of a fast planner pile up in one frame | `viz/rerun_listener.cpp` (one "time" timeline) | everyone who studies how a tree grows | a trace in iterations (`viz/trace_writer.hpp`) and a viewer with a play bar (`scripts/le_viewer.html`) | M | done |
+| 17 | Viz | An algorithm cannot draw what it decides (a sample, the rewiring radius) or say why | no API | every new algorithm | `algo/debug_draw.hpp`: drawings, notes, values, and context such as the current task action | S | done |
+| 18 | Viz | Rerun cannot show only one iteration, or hide a removed edge: per-entity time ranges in a blueprint are ignored, and `Clear` does not hide older rows in a range view (Rerun 0.22) | experiments | readers of the viewer | own viewer; Rerun stays as `--viz rerun` | M | done |
 
 Not a problem: reproducibility. The same seed gives the same tree for RRT* too, `./le again` repeats a time-limited RRT* run exactly (same fingerprint, same 26 improvements), and the fingerprints of all 19 existing demo configs did not change.
 
@@ -128,11 +132,9 @@ Not a problem: reproducibility. The same seed gives the same tree for RRT* too, 
 2. `./le test //tests/algo:foo_test`. The tests pass at once.
 3. Change `Iterate()` in `foo.hpp`. To change parents, use `TreeChildren` and `Reparent` (`algo/tree.hpp`). To join two configurations exactly, take a `Connector` (`algo/connector.hpp`). To be anytime, loop until the limit and call `trace_.Improve(...)` with each better cost.
 4. Add a field: write it in `foo.proto`, read it with `opt_.field()`, set it with `./le run configs/foo.conf foo.field=3`.
-5. `./le run configs/foo.conf --viz`. The viewer shows the tree, rewiring, the best path and the cost, from the observer hooks that `TreeEdges` connects. Pause and step with the control bar.
+5. `./le run configs/foo.conf --viz`. The viewer shows the tree, rewiring and the best path, from the observer hooks that `TreeEdges` connects, iteration by iteration. To show what an iteration decides, draw and write with `algo/debug_draw.hpp` (the template draws its sample and nearest vertex).
 6. Compare: add `planners { label: "foo" config: "configs/foo.conf" }` to a `benchmarks/*.conf`, run `./le bench`, and open `out/bench/<name>/report.html`.
 
 ## 5. What is left
 
 The audit items marked "left" (9 to 14). The most useful next ones are the curved tree edges in the viewer (9) and ranking by cost (12), both small.
-
-The tree snapshots in the viewer are checked on the recording's data (each snapshot appears, and the one before is hidden at the same time). They are not yet checked by eye in every viewer version.

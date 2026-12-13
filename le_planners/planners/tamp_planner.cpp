@@ -6,12 +6,57 @@
 
 #include <glog/logging.h>
 
+#include <cmath>
 #include <fstream>
 #include <sstream>
+#include <tuple>
 #include <utility>
 
 namespace le_planners::planners
 {
+    namespace
+    {
+        /// The TAMP robot of the JETAI'16 figures: a body on four wheels (the
+        /// front ones steer) and, at the top of its front, an arm that ends in
+        /// the round plate that picks objects up. State (x, y, theta, v, psi).
+        std::vector<VisualPart> TampRobotLook(const State& s)
+        {
+            const auto   d  = tamp::TampRobot().Dims();
+            const double th = s[2], psi = s.size() > 4 ? s[4] : 0.0;
+            const double c = std::cos(th), sn = std::sin(th);
+            const auto   at = [&](const double lx, const double ly) {
+                return std::pair{s[0] + c * lx - sn * ly, s[1] + sn * lx + c * ly};
+            };
+            const double top = d.wheel_radius + 0.5 * d.body_height;  // the top of the body
+            const double low = 0.5 * d.wheel_radius;                 // its bottom, clear of the floor
+            std::vector<VisualPart> parts;
+            const auto box = [&](const char* name, const double x0, const double x1, const double w, const double z0,
+                                 const double z1) {
+                const auto [x, y] = at(0.5 * (x0 + x1), 0);
+                parts.push_back({.name = name, .shape = VisualPart::Shape::kBox, .x = x, .y = y, .z = 0.5 * (z0 + z1),
+                                 .yaw = th, .length = x1 - x0, .width = w, .height = z1 - z0});
+            };
+            box("body", -d.wheel_radius, d.body_length, d.body_width, low, top);
+            box("arm", d.body_length, d.body_length + d.attach_length, d.attach_width, top - d.attach_height, top);
+            const auto [gx, gy] = at(d.body_length + d.attach_length + d.attach_radius, 0);
+            parts.push_back({.name = "gripper", .shape = VisualPart::Shape::kCylinder, .x = gx, .y = gy,
+                             .z = top - 0.5 * d.attach_height, .yaw = th, .length = 2 * d.attach_radius,
+                             .width = 2 * d.attach_radius, .height = d.attach_height});
+            const double wy = 0.5 * d.body_width + 0.5 * d.wheel_height;
+            for(const auto& [name, lx, ly, turn] : {std::tuple{"wheel_back_left", 0.0, wy, 0.0},
+                                                    std::tuple{"wheel_back_right", 0.0, -wy, 0.0},
+                                                    std::tuple{"wheel_front_left", d.body_length, wy, psi},
+                                                    std::tuple{"wheel_front_right", d.body_length, -wy, psi}})
+            {
+                const auto [x, y] = at(lx, ly);
+                parts.push_back({.name = name, .shape = VisualPart::Shape::kWheel, .x = x, .y = y,
+                                 .z = d.wheel_radius, .yaw = th + turn, .length = 2 * d.wheel_radius,
+                                 .width = d.wheel_height, .height = 2 * d.wheel_radius});
+            }
+            return parts;
+        }
+    }
+
     class TampPlannerAdapter : public Planner
     {
     public:
@@ -48,27 +93,36 @@ namespace le_planners::planners
             sol.robots.emplace_back();
             const auto& prob  = planner.GetProblem();
             std::vector<Track> tracks(prob.objects.size());
+            // A carried object hangs under the arm's plate (as in the paper's figures).
+            const auto   dims   = tamp::TampRobot().Dims();
+            const double lifted = dims.wheel_radius + 0.5 * dims.body_height - dims.attach_height - kObjectHeight;
             for(std::size_t i = 0; i < prob.objects.size(); ++i)
             {
-                tracks[i].name  = "object_" + std::to_string(i);
-                tracks[i].shape = {prob.objects[i].shape};
+                tracks[i].name   = "object_" + std::to_string(i);
+                tracks[i].shape  = {prob.objects[i].shape};
+                tracks[i].height = kObjectHeight;
             }
             for(const auto& step : planner.Solution())
             {
                 sol.robots[0].cfgs.push_back({step.state[0], step.state[1], step.state[2]});
                 sol.robots[0].states.push_back(step.state);
                 for(std::size_t i = 0; i < prob.objects.size(); ++i)
+                {
                     tracks[i].cfgs.push_back(planner.ObjectPose(step.state, static_cast<int>(i), step.attached));
+                    tracks[i].lift.push_back(static_cast<int>(i) == step.attached ? lifted : 0.0);
+                }
             }
             return Finish("tamp_" + mode_, status, std::move(sol), p, ctx, start,
                           [&tracks](PlannerResult& r)
                           {
                               r.tracks = std::move(tracks);
-                              r.robot_shapes.push_back({tamp::TampRobot().BoxNoAttachment()});
+                              r.robot_looks.push_back(TampRobotLook);
                           });
         }
 
     private:
+        static constexpr double kObjectHeight = 1.0;  // display only
+
         std::string        mode_;  // new | smap | one
         config::TampConfig opt_;
     };

@@ -19,10 +19,12 @@ le_component_library(
     name = "robots",
     srcs = [
         "car.cpp",
+        "disc.cpp",
         "snake.cpp",
     ],
     hdrs = [
         "car.hpp",
+        "disc.hpp",
         "snake.hpp",
     ],
     visibility = ["//visibility:public"],

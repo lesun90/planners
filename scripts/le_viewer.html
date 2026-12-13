@@ -1,0 +1,1109 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>le_planners</title>
+<!--
+  The viewer of one run: http://localhost:9090/<run>/ (scripts/le_gateway.py).
+
+  It reads the run's trace (le_planners/viz/trace_writer.hpp) from <run>/trace,
+  live while the planner runs, and shows the planner at any iteration, in 3-D:
+  the tree as it was, what changed in that iteration, the planner's debug
+  drawings, notes and values (le_planners/algo/debug_draw.hpp). Then the robots
+  drive the solution. While the planner runs, <run>/control pauses and stops it.
+
+  Layout: the layers (left), the 3-D view, the iteration's details (right),
+  the playback bar (bottom). No dependencies: one page, a 2-D canvas.
+-->
+<style>
+  :root {
+    --bg: #0e0f13; --panel: #16171c; --head: #1b1c22; --line: #2a2c34; --hover: #23252d; --active: #2b2d37;
+    --ink: #e3e5ea; --muted: #9a9eab; --faint: #686c79; --accent: #9480ed; --accent-ink: #14121f;
+    --good: #3ccf6e; --bad: #ff6b6b; --live: #6aa8ff;
+    --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--ink);
+               font: 12px/1.5 Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: grid; gap: 1px; background: var(--line);
+         grid-template: "top top top" 40px "left main right" 1fr "bar bar bar" 52px / 232px 1fr 300px; }
+  @media (max-width: 1100px) { body { grid-template-columns: 184px 1fr 240px; } }
+  @media (max-width: 760px) { body { grid-template-columns: 0 1fr 0; } #left, #right { display: none; } }
+  button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; border-radius: 4px; }
+  button:disabled { opacity: .35; cursor: default; }
+  .icon { width: 28px; height: 28px; display: inline-grid; place-items: center; color: var(--muted); }
+  .icon:hover:enabled { background: var(--hover); color: var(--ink); }
+  .icon svg { width: 14px; height: 14px; fill: currentColor; }
+  .panel { background: var(--panel); display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .panel > header { height: 30px; flex: none; display: flex; align-items: center; gap: 4px; padding: 0 6px 0 12px;
+                    background: var(--head); border-bottom: 1px solid var(--line); color: var(--muted); font-weight: 600; }
+  .panel > header .title { flex: 1; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .scroll { overflow: auto; flex: 1; min-height: 0; }
+  ::-webkit-scrollbar { width: 10px; height: 10px; } ::-webkit-scrollbar-thumb { background: #33353f; border-radius: 5px; border: 2px solid var(--panel); }
+
+  /* top bar */
+  #top { grid-area: top; background: var(--head); display: flex; align-items: center; gap: 10px; padding: 0 10px 0 12px; }
+  #mark { width: 18px; height: 18px; border-radius: 5px; background: linear-gradient(135deg, var(--accent), #5b3fd6); flex: none; }
+  #planner { font-weight: 700; font-size: 13px; }
+  #runName { color: var(--muted); font-family: var(--mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #status { padding: 1px 8px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap;
+            background: var(--active); color: var(--muted); }
+  #status.live { color: var(--live); background: rgba(106,168,255,.12); }
+  #status.good { color: var(--good); background: rgba(60,207,110,.12); }
+  #status.bad { color: var(--bad); background: rgba(255,107,107,.12); }
+  #status.live::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; margin-right: 6px;
+                         vertical-align: 1px; background: currentColor; animation: pulse 1.4s infinite; }
+  @keyframes pulse { 50% { opacity: .25; } }
+  #summary { color: var(--muted); font-family: var(--mono); white-space: nowrap; }
+  #plannerCtl { margin-left: auto; display: none; align-items: center; gap: 6px; }
+  #plannerCtl.on { display: flex; }
+  .tbtn { height: 26px; padding: 0 10px; display: inline-flex; align-items: center; gap: 6px; color: var(--ink);
+          background: var(--active); border: 1px solid var(--line); font-weight: 600; white-space: nowrap; }
+  .tbtn:hover:enabled { background: #343743; }
+  .tbtn svg { width: 11px; height: 11px; fill: currentColor; }
+
+  /* left: the layers */
+  #left { grid-area: left; }
+  .group { padding: 10px 12px 4px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .layer { display: flex; align-items: center; gap: 8px; height: 26px; padding: 0 6px 0 12px; cursor: pointer; user-select: none; }
+  .layer:hover { background: var(--hover); }
+  .layer svg.sw { flex: none; }
+  .layer span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .layer .eye { width: 24px; height: 22px; display: grid; place-items: center; color: var(--muted); border-radius: 4px; }
+  .layer .eye svg { width: 14px; height: 14px; fill: currentColor; }
+  .layer.off span, .layer.off svg.sw { opacity: .35; }
+  .layer.off .eye { color: var(--faint); }
+
+  /* the 3-D view */
+  #main { grid-area: main; position: relative; }
+  #main header .tool { width: auto; padding: 0 8px; font-weight: 700; font-size: 11px; }
+  #viewport { position: relative; flex: 1; min-height: 0; background: #14151a; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; }
+  canvas.dragging { cursor: grabbing; }
+  #hint { position: absolute; left: 10px; bottom: 8px; color: var(--faint); font-size: 11px; pointer-events: none; }
+  #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
+  #loading.done { display: none; }
+
+  /* right: what the iteration did */
+  #right { grid-area: right; }
+  #note { padding: 12px; line-height: 1.55; border-bottom: 1px solid var(--line); white-space: pre-line; }
+  #note.quiet { color: var(--faint); }
+  .table { padding: 4px 0 8px; border-bottom: 1px solid var(--line); }
+  .table h3 { margin: 0; padding: 8px 12px 4px; font-size: 10px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--faint); }
+  .row { display: flex; gap: 12px; padding: 2px 12px; }
+  .row:hover { background: var(--hover); }
+  .row .k { color: var(--muted); flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row .v { font-family: var(--mono); text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 62%; }
+  /* words rather than a number (an action, a plan): under the key, wrapped */
+  .row.long { flex-direction: column; gap: 0; padding: 4px 12px; }
+  .row.long .v { font-family: inherit; text-align: left; white-space: pre-line; max-width: none; color: var(--ink); }
+
+  /* bottom: playback */
+  #bar { grid-area: bar; background: var(--head); display: flex; align-items: center; gap: 2px; padding: 0 10px; }
+  #play { width: 32px; height: 32px; border-radius: 50%; background: var(--accent); color: var(--accent-ink); margin: 0 4px; }
+  #play:hover:enabled { background: #a797f2; color: var(--accent-ink); }
+  #play svg { width: 14px; height: 14px; }
+  #pos { font-family: var(--mono); color: var(--muted); white-space: nowrap; margin: 0 10px 0 8px; min-width: 150px; }
+  #pos b { color: var(--ink); font-weight: 600; }
+  #track { position: relative; flex: 1; height: 28px; min-width: 80px; }
+  #slider { position: absolute; inset: 0; width: 100%; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; cursor: pointer; }
+  #slider::-webkit-slider-runnable-track { height: 6px; border-radius: 3px;
+    background: linear-gradient(to right, var(--accent) var(--done, 0%), #30323c var(--done, 0%)); }
+  #slider::-moz-range-track { height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--accent) var(--done, 0%), #30323c var(--done, 0%)); }
+  #slider::-webkit-slider-thumb { -webkit-appearance: none; width: 4px; height: 18px; margin-top: -6px; border-radius: 2px; background: var(--ink); }
+  #slider::-moz-range-thumb { width: 4px; height: 18px; border-radius: 2px; background: var(--ink); border: 0; }
+  #marks { position: absolute; left: 2px; right: 2px; top: 17px; height: 5px; pointer-events: none; }
+  #marks i { position: absolute; width: 2px; height: 5px; margin-left: -1px; background: var(--good); }
+  select { font: inherit; font-family: var(--mono); color: var(--ink); background: var(--active); border: 1px solid var(--line);
+           border-radius: 4px; padding: 4px 6px; margin-left: 10px; cursor: pointer; }
+  .btn { padding: 5px 10px; border-radius: 4px; font-weight: 600; white-space: nowrap; margin-left: 6px; }
+  #live { display: none; color: var(--live); background: rgba(106,168,255,.12); }
+  #live.on { display: inline-block; }
+  #solution { background: var(--active); color: var(--ink); border: 1px solid var(--line); }
+  #solution:hover:enabled { background: var(--hover); }
+  #solution.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div id="top">
+  <div id="mark"></div>
+  <span id="planner"></span>
+  <span id="runName"></span>
+  <span id="status">Loading</span>
+  <span id="summary"></span>
+  <span id="plannerCtl">
+    <button class="tbtn" id="pausePlanner"></button>
+    <button class="tbtn" id="stopPlanner" title="End the run now: the planner stops and reports what it has"></button>
+  </span>
+</div>
+
+<div id="left" class="panel">
+  <header><span class="title">Layers</span></header>
+  <div id="layers" class="scroll"></div>
+</div>
+
+<div id="main" class="panel">
+  <header>
+    <span class="title" id="viewTitle">3D</span>
+    <button class="icon tool" id="topView" title="Look from straight above (T)">2D</button>
+    <button class="icon" id="zoomOut" title="Zoom out (scroll)"></button>
+    <button class="icon" id="zoomIn" title="Zoom in (scroll)"></button>
+    <button class="icon" id="fit" title="Reset the view (double-click, F)"></button>
+  </header>
+  <div id="viewport">
+    <canvas id="view"></canvas>
+    <div id="hint">Drag: orbit · Right-drag: pan · Scroll: zoom</div>
+    <div id="loading"><span id="loadingText">Loading the run…</span></div>
+  </div>
+</div>
+
+<div id="right" class="panel">
+  <header><span class="title" id="detailTitle">Iteration</span></header>
+  <div class="scroll" id="detailBody">
+    <div id="note" class="quiet"></div>
+    <div id="tables"></div>
+  </div>
+</div>
+
+<div id="bar">
+  <button class="icon" id="first" title="First iteration (Home)"></button>
+  <button class="icon" id="back" title="Previous iteration (←, Shift: 100)"></button>
+  <button class="icon" id="play" title="Play (Space)"></button>
+  <button class="icon" id="next" title="Next iteration (→, Shift: 100)"></button>
+  <button class="icon" id="last" title="Last iteration (End)"></button>
+  <span id="pos"></span>
+  <div id="track"><input id="slider" type="range" min="0" max="0" value="0" step="1"><div id="marks"></div></div>
+  <select id="speed" title="Iterations per second">
+    <option value="1">1 it/s</option>
+    <option value="10">10 it/s</option>
+    <option value="100" selected>100 it/s</option>
+    <option value="1000">1k it/s</option>
+    <option value="10000">10k it/s</option>
+  </select>
+  <button class="btn" id="live" title="Follow the planner">● Live</button>
+  <button class="btn" id="solution" disabled title="Drive the robots along the solution">Play solution</button>
+</div>
+
+<script>
+"use strict";
+
+// ---------------------------------------------------------------- icons ----
+const ICON = {
+  play: '<svg viewBox="0 0 16 16"><path d="M4 2.5v11l9-5.5z"/></svg>',
+  pause: '<svg viewBox="0 0 16 16"><path d="M3.5 2.5h3v11h-3zM9.5 2.5h3v11h-3z"/></svg>',
+  stop: '<svg viewBox="0 0 16 16"><path d="M3.5 3.5h9v9h-9z"/></svg>',
+  back: '<svg viewBox="0 0 16 16"><path d="M3 3h2v10H3zM14 3v10L6 8z"/></svg>',
+  next: '<svg viewBox="0 0 16 16"><path d="M11 3h2v10h-2zM2 3v10l8-5z"/></svg>',
+  first: '<svg viewBox="0 0 16 16"><path d="M2 3h2v10H2zM9 3v10L4 8zM15 3v10l-5-5z"/></svg>',
+  last: '<svg viewBox="0 0 16 16"><path d="M12 3h2v10h-2zM7 3v10l5-5zM1 3v10l5-5z"/></svg>',
+  eye: '<svg viewBox="0 0 16 16"><path d="M8 3C4.5 3 1.8 5.4 1 8c.8 2.6 3.5 5 7 5s6.2-2.4 7-5c-.8-2.6-3.5-5-7-5zm0 8.2A3.2 3.2 0 1 1 8 4.8a3.2 3.2 0 0 1 0 6.4zM8 6.3A1.7 1.7 0 1 0 8 9.7 1.7 1.7 0 0 0 8 6.3z"/></svg>',
+  eyeOff: '<svg viewBox="0 0 16 16"><path d="M2.3 1.2 1.2 2.3l2.2 2.2C2.3 5.4 1.4 6.6 1 8c.8 2.6 3.5 5 7 5 1.3 0 2.5-.3 3.5-.9l2.2 2.2 1.1-1.1zM8 11.2A3.2 3.2 0 0 1 4.9 7.1l1.2 1.2A1.7 1.7 0 0 0 7.7 9.9l1.2 1.2c-.3.1-.6.1-.9.1zm7-3.2c-.8-2.6-3.5-5-7-5-.9 0-1.8.2-2.6.5l1.3 1.3c.4-.1.8-.2 1.3-.2a3.2 3.2 0 0 1 3.2 3.2c0 .5-.1.9-.2 1.3l1.9 1.9c1-.8 1.7-1.9 2.1-3z"/></svg>',
+  plus: '<svg viewBox="0 0 16 16"><path d="M7 2h2v5h5v2H9v5H7V9H2V7h5z"/></svg>',
+  minus: '<svg viewBox="0 0 16 16"><path d="M2 7h12v2H2z"/></svg>',
+  fit: '<svg viewBox="0 0 16 16"><path d="M2 2h5v2H4v3H2zM9 2h5v5h-2V4H9zM2 9h2v3h3v2H2zM12 9h2v5H9v-2h3z"/></svg>',
+};
+const $ = id => document.getElementById(id);
+for (const [id, icon] of [["first", "first"], ["back", "back"], ["play", "play"], ["next", "next"], ["last", "last"],
+                          ["zoomIn", "plus"], ["zoomOut", "minus"], ["fit", "fit"]])
+  $(id).innerHTML = ICON[icon];
+$("stopPlanner").innerHTML = ICON.stop + "Stop";
+
+// --------------------------------------------------------------- colours ----
+// The scene and the planner's own layers have fixed colours; the planner's
+// debug layers take the next colour of PALETTE in the order they first appear.
+// Red is kept for removed edges, orange for the edges an iteration adds.
+const C = {
+  floor: "#24262e", grid: "rgba(255,255,255,.05)", obstacle: "#8b92a3", tree: "#7c8394", added: "#ff7a3d",
+  removed: "#ff5c5c", best: "#3ccf6e", goal: "#3ccf6e", robot: "#4c9bf5", object: "#f2a600", roadmap: "#5b7fb8",
+  halo: "rgba(14,15,19,.85)", ring: "#14151a", wheel: "#2e3038", metal: "#b9bfcb",
+};
+const PALETTE = ["#338ced", "#e24d8b", "#9887ef", "#f2a600", "#00b894", "#c08a5a", "#26b4d0", "#b3b84a"];
+const ROBOT_COLORS = ["#4c9bf5", "#ff7a3d", "#00b894", "#9887ef", "#e24d8b", "#f2a600", "#3ccf6e", "#c08a5a"];
+
+const runName = decodeURIComponent(location.pathname.split("/").filter(Boolean)[0] || "");
+
+// ------------------------------------------------------------- the trace ----
+// Everything read from the trace. Tree edges live in growable typed arrays: an
+// edge is drawn at iteration k if born <= k < died.
+class Grow {
+  constructor(Type) { this.Type = Type; this.a = new Type(1024); this.n = 0; }
+  push(v) {
+    if (this.n == this.a.length) { const b = new this.Type(this.a.length * 2); b.set(this.a); this.a = b; }
+    this.a[this.n++] = v;
+  }
+}
+const T = {
+  run: null, scene: null, roadmap: null, discrete: [], result: null, solution: null,
+  iteration: 0,            // of the events being read
+  last: 0,                 // the last iteration the planner reached
+  edge: { ax: new Grow(Float32Array), ay: new Grow(Float32Array), bx: new Grow(Float32Array), by: new Grow(Float32Array),
+          robot: new Grow(Int16Array), born: new Grow(Int32Array), died: new Grow(Int32Array) },
+  alive: new Map(),        // "robot,ax,ay,bx,by" -> ids of that edge still in the tree
+  removals: 0,
+  robots: 1,               // trees
+  best: new Map(),         // robot -> [{it, cost, pts}]
+  detail: new Map(),       // iteration -> {draws: [], notes: [], values: []}
+  context: [],             // [{it, key, value}] in order
+  detailEnd: null,         // details stop at this iteration
+};
+
+function detailOf(it) {
+  let d = T.detail.get(it);
+  if (!d) T.detail.set(it, d = { draws: [], notes: [], values: [] });
+  return d;
+}
+
+function apply(ev) {
+  switch (ev[0]) {
+    case "i": T.iteration = ev[1]; T.last = Math.max(T.last, ev[1]); break;
+    case "e": {
+      const [, r, ax, ay, bx, by] = ev, E = T.edge, id = E.ax.n;
+      E.ax.push(ax); E.ay.push(ay); E.bx.push(bx); E.by.push(by); E.robot.push(r);
+      E.born.push(T.iteration); E.died.push(2147483647);
+      const key = r + "," + ax + "," + ay + "," + bx + "," + by;
+      const ids = T.alive.get(key);
+      if (ids) ids.push(id); else T.alive.set(key, [id]);
+      T.robots = Math.max(T.robots, r + 1);
+      break;
+    }
+    case "x": {
+      const [, r, ax, ay, bx, by] = ev, key = r + "," + ax + "," + ay + "," + bx + "," + by;
+      const ids = T.alive.get(key);
+      if (ids && ids.length) {
+        T.edge.died.a[ids.pop()] = T.iteration;
+        if (!ids.length) T.alive.delete(key);
+        T.removals++;
+      }
+      break;
+    }
+    case "best": {
+      const [, r, cost, pts] = ev;
+      if (!T.best.has(r)) T.best.set(r, []);
+      T.best.get(r).push({ it: T.iteration, cost, pts });
+      break;
+    }
+    case "layers": for (const name of ev[1]) useLayer(name, null); break;
+    case "d": {
+      const [, layer, kind, pts, extra] = ev;
+      useLayer(layer, kind);
+      detailOf(T.iteration).draws.push({ layer, kind, pts, extra });
+      break;
+    }
+    case "note": detailOf(T.iteration).notes.push(ev[1]); break;
+    case "v": detailOf(T.iteration).values.push([ev[1], ev[2]]); break;
+    case "ctx": T.context.push({ it: T.iteration, key: ev[1], value: ev[2] }); break;
+    case "detail_end": T.detailEnd = ev[1]; break;
+    case "run": T.run = ev[1]; break;
+    case "scene": T.scene = ev[1]; break;
+    case "roadmap": T.roadmap = { kind: ev[1], nodes: ev[2], edges: ev[3] }; break;
+    case "discrete": T.discrete[ev[1]] = ev[2]; break;
+    case "result": T.result = ev[1]; break;
+    case "solution": T.solution = ev[1]; break;
+  }
+}
+
+// --------------------------------------------------------------- layers ----
+// id -> {name, swatch, visible, group, shown()}; the planner's debug layers
+// are added as they appear.
+const LAYERS = new Map();
+function addLayer(id, name, group, swatch, shown = () => true, about = "") {
+  LAYERS.set(id, { id, name, group, swatch, visible: true, shown, about });
+}
+addLayer("obstacles", "Obstacles", "Scene", { kind: "fill", color: C.obstacle });
+addLayer("goals", "Goals", "Scene", { kind: "ring", color: C.goal }, () => T.scene && T.scene.goals.length);
+addLayer("robots", "Robots", "Scene", { kind: "fill", color: C.robot });
+addLayer("roadmap", "Roadmap", "Planner", { kind: "line", color: C.roadmap }, () => T.roadmap);
+addLayer("tree", "Tree", "Planner", { kind: "line", color: C.tree }, () => T.edge.ax.n > 0);
+addLayer("added", "New edges", "Planner", { kind: "thick", color: C.added }, () => T.edge.ax.n > 0,
+         "the edges this iteration added to the tree");
+addLayer("removed", "Removed edges", "Planner", { kind: "dash", color: C.removed }, () => T.removals > 0,
+         "the edges this iteration took out of the tree (rewiring)");
+addLayer("best", "Best path", "Planner", { kind: "thick", color: C.best }, () => T.best.size > 0);
+addLayer("discrete", "Discrete path", "Planner", { kind: "thick", color: C.robot }, () => T.discrete.length > 0);
+addLayer("solution", "Solution", "Planner", { kind: "thick", color: C.best },
+         () => T.solution && T.solution.robots.some(r => r.cfgs.length));
+let debugLayers = 0;
+// A debug layer: declared (kind null) or first drawn. Its swatch shows its
+// first drawing's kind. Past PALETTE's colours, the layers share its last.
+function useLayer(name, kind) {
+  const id = "debug:" + name, swatchKind = { p: "dot", c: "ring", t: "text", l: "line", s: "line" }[kind];
+  let L = LAYERS.get(id);
+  if (!L) {
+    const color = PALETTE[Math.min(debugLayers++, PALETTE.length - 1)];
+    addLayer(id, name, "Planner details", { kind: swatchKind || "dot", color }, () => L.drawn);
+    L = LAYERS.get(id);
+    layersDirty = true;
+  }
+  if (swatchKind && !L.drawn) { L.drawn = true; L.swatch.kind = swatchKind; layersDirty = true; }
+}
+let layersDirty = true;
+const visible = id => LAYERS.get(id).visible;
+const colorOf = name => LAYERS.get("debug:" + name).swatch.color;
+
+function swatchSvg(s) {
+  const c = s.color;
+  const body = {
+    fill: `<rect x="3" y="2" width="12" height="10" rx="2" fill="${c}"/>`,
+    ring: `<circle cx="9" cy="7" r="4.5" fill="${c}" fill-opacity=".12" stroke="${c}" stroke-width="1.6"/>`,
+    dot: `<circle cx="9" cy="7" r="3.5" fill="${c}"/>`,
+    line: `<path d="M2 10L16 4" stroke="${c}" stroke-width="1.8" stroke-linecap="round"/>`,
+    thick: `<path d="M2 10L16 4" stroke="${c}" stroke-width="3.2" stroke-linecap="round"/>`,
+    dash: `<path d="M2 10L16 4" stroke="${c}" stroke-width="1.8" stroke-dasharray="3 2.5"/>`,
+    text: `<text x="9" y="11" font-size="11" font-weight="700" text-anchor="middle" fill="${c}">A</text>`,
+  }[s.kind];
+  return `<svg class="sw" width="18" height="14" viewBox="0 0 18 14">${body}</svg>`;
+}
+
+function renderLayers() {
+  layersDirty = false;
+  const box = $("layers");
+  box.innerHTML = "";
+  let group = null;
+  for (const L of LAYERS.values()) {
+    if (!L.shown()) continue;
+    if (L.group != group) {
+      group = L.group;
+      const h = document.createElement("div");
+      h.className = "group";
+      h.textContent = group;
+      box.appendChild(h);
+    }
+    const row = document.createElement("div");
+    row.className = "layer" + (L.visible ? "" : " off");
+    row.innerHTML = `${swatchSvg(L.swatch)}<span></span><button class="eye"></button>`;
+    row.querySelector("span").textContent = L.name.charAt(0).toUpperCase() + L.name.slice(1);
+    const eye = row.querySelector(".eye");
+    const show = () => {
+      row.classList.toggle("off", !L.visible);
+      eye.innerHTML = L.visible ? ICON.eye : ICON.eyeOff;
+      row.title = (L.visible ? "Hide " : "Show ") + (L.about || L.name);
+    };
+    show();
+    row.onclick = () => { L.visible = !L.visible; show(); draw(); };
+    box.appendChild(row);
+  }
+}
+let shownLayers = "";
+function refreshLayers() {
+  const now = [...LAYERS.values()].filter(L => L.shown()).map(L => L.id).join("|");
+  if (layersDirty || now != shownLayers) { shownLayers = now; renderLayers(); }
+}
+
+// ----------------------------------------------------------------- view ----
+// A 3-D scene on a 2-D canvas: a perspective camera orbits a point of the
+// floor. The tree, the paths and the planner's drawings lie on the floor;
+// obstacles and robots stand on it, drawn back to front with flat shading.
+// Drag: orbit. Right-drag or Shift-drag: pan. Scroll: zoom. Double-click: reset.
+const canvas = $("view"), ctx = canvas.getContext("2d");
+let W = 0, H = 0, DPR = 1;
+const FOV = 40 * Math.PI / 180;
+const HEIGHT = { obstacle: 1.6, robot: 0.7, object: 0.9 };
+const cam = { tx: 0, ty: 0, yaw: -Math.PI / 2, pitch: 1.0, dist: 50, fitted: false, top: false };
+let P = null;  // the projection of this frame (see setup)
+
+function resize() {
+  DPR = window.devicePixelRatio || 1;
+  const box = $("viewport").getBoundingClientRect();
+  W = Math.max(1, box.width); H = Math.max(1, box.height);
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  if (!cam.fitted) fit();
+  draw();
+}
+
+// The view's area, less a margin: the scene is centred there.
+function area() {
+  return { cx: W / 2, cy: H / 2, w: Math.max(1, W - 40), h: Math.max(1, H - 40) };
+}
+
+// Looks at the whole scene: from the south, above it (or from straight above).
+function fit() {
+  if (!T.scene) return;
+  const [x0, y0] = T.scene.min, [x1, y1] = T.scene.max, a = area();
+  cam.tx = (x0 + x1) / 2; cam.ty = (y0 + y1) / 2;
+  cam.yaw = -Math.PI / 2;
+  cam.pitch = cam.top ? Math.PI / 2 - 1e-4 : 0.95;
+  // A first guess, then a few steps that frame the scene's box (walls
+  // included) as seen in perspective: the near edge looks wider than the far.
+  const half = Math.tan(FOV / 2);
+  cam.dist = Math.max((x1 - x0) / (half * a.w / a.h), (y1 - y0)) / 2 / half + HEIGHT.obstacle;
+  const corners = [];
+  for (const x of [x0, x1]) for (const y of [y0, y1]) for (const z of [0, HEIGHT.obstacle]) corners.push([x, y, z]);
+  for (let k = 0; k < 40; ++k) {
+    setup();
+    let l = Infinity, r = -Infinity, t = Infinity, b = -Infinity;
+    for (const [x, y, z] of corners) {
+      const q = proj(x, y, z);
+      if (!q) { l = -Infinity; break; }
+      l = Math.min(l, q[0]); r = Math.max(r, q[0]); t = Math.min(t, q[1]); b = Math.max(b, q[1]);
+    }
+    if (!isFinite(l)) { cam.dist *= 1.5; continue; }
+    const scale = Math.max((r - l) / (0.92 * a.w), (b - t) / (0.92 * a.h));
+    cam.ty += (a.cy - (t + b) / 2) / pxPerUnit() / Math.max(0.3, Math.sin(cam.pitch)) * 0.8;
+    cam.dist *= scale;
+    if (Math.abs(scale - 1) < 0.005 && Math.abs(a.cy - (t + b) / 2) < 1) break;
+  }
+  cam.fitted = true;
+}
+
+function setup() {
+  const a = area(), cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch), cy = Math.cos(cam.yaw), sy = Math.sin(cam.yaw);
+  const u = [cp * cy, cp * sy, sp];                       // from the target to the camera
+  const c = [cam.tx + cam.dist * u[0], cam.ty + cam.dist * u[1], cam.dist * u[2]];
+  const f = [-u[0], -u[1], -u[2]], r = [-sy, cy, 0];      // forward, right
+  const v = [r[1] * f[2] - r[2] * f[1], r[2] * f[0] - r[0] * f[2], r[0] * f[1] - r[1] * f[0]];  // up
+  P = { c, f, r, v, cx: a.cx, cy: a.cy, focal: (a.h / 2) / Math.tan(FOV / 2), near: 0.05 };
+}
+
+// World (x, y, z) to the screen: [px, py, depth], or null behind the camera.
+function proj(x, y, z) {
+  const qx = x - P.c[0], qy = y - P.c[1], qz = z - P.c[2];
+  const d = qx * P.f[0] + qy * P.f[1] + qz * P.f[2];
+  if (d < P.near) return null;
+  const s = P.focal / d;
+  return [P.cx + s * (qx * P.r[0] + qy * P.r[1] + qz * P.r[2]), P.cy - s * (qx * P.v[0] + qy * P.v[1] + qz * P.v[2]), d];
+}
+
+// Pixels per world unit at the target: for widths given in world units.
+const pxPerUnit = () => P.focal / cam.dist;
+
+let drag = null;
+canvas.addEventListener("contextmenu", e => e.preventDefault());
+canvas.addEventListener("pointerdown", e => {
+  drag = { x: e.clientX, y: e.clientY, pan: e.button == 2 || e.shiftKey || cam.top };
+  canvas.setPointerCapture(e.pointerId);
+  canvas.classList.add("dragging");
+});
+canvas.addEventListener("pointermove", e => {
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.pan) {
+    const k = cam.dist / P.focal, sy = Math.sin(cam.yaw), cy = Math.cos(cam.yaw), sp = Math.max(0.2, Math.sin(cam.pitch));
+    // right: along the camera's right; up the screen: away from the camera, on the floor
+    cam.tx += -dx * k * -sy + dy * k / sp * -cy;
+    cam.ty += -dx * k * cy + dy * k / sp * -sy;
+  } else {
+    cam.yaw -= dx * 0.006;
+    cam.pitch = Math.min(Math.PI / 2 - 1e-4, Math.max(0.15, cam.pitch + dy * 0.006));
+    cam.top = false; showViewButton();
+  }
+  draw();
+});
+canvas.addEventListener("pointerup", () => { drag = null; canvas.classList.remove("dragging"); });
+canvas.addEventListener("wheel", e => {
+  e.preventDefault();
+  cam.dist = Math.min(5000, Math.max(1, cam.dist * Math.exp(e.deltaY * 0.0015)));
+  draw();
+}, { passive: false });
+canvas.addEventListener("dblclick", () => { fit(); draw(); });
+$("zoomIn").onclick = () => { cam.dist /= 1.4; draw(); };
+$("zoomOut").onclick = () => { cam.dist *= 1.4; draw(); };
+$("fit").onclick = () => { fit(); draw(); };
+$("topView").onclick = () => { cam.top = !cam.top; fit(); showViewButton(); draw(); };
+function showViewButton() {
+  $("topView").textContent = cam.top ? "3D" : "2D";
+  $("topView").title = cam.top ? "Look in 3-D (T)" : "Look from straight above (T)";
+  $("viewTitle").textContent = cam.top ? "2D" : "3D";
+  $("hint").textContent = cam.top ? "Drag: pan · Scroll: zoom" : "Drag: orbit · Right-drag: pan · Scroll: zoom";
+}
+new ResizeObserver(resize).observe($("viewport"));
+
+// ---------------------------------------------------------------- state ----
+const S = {
+  mode: "iterations",      // or "solution"
+  it: 0,                   // the iteration shown
+  step: 0,                 // the solution step shown
+  playing: false,
+  follow: true,            // show the last iteration (live: the planner's), until the reader moves
+  live: false,             // the planner runs
+  phase: null, plannerState: null,
+};
+const solutionSteps = () => T.solution ? Math.max(0, ...T.solution.robots.map(r => r.cfgs.length / 3),
+                                                     ...T.solution.objects.map(o => o.frames.length)) : 0;
+
+// --------------------------------------------------------------- drawing ----
+let pending = false;
+function draw() {
+  if (pending) return;
+  pending = true;
+  requestAnimationFrame(() => { pending = false; paint(); });
+}
+
+// A polyline on the floor (z), flat [x0, y0, x1, y1, ...].
+function floorPath(flat, z) {
+  let pen = false;
+  for (let i = 0; i < flat.length; i += 2) {
+    const p = proj(flat[i], flat[i + 1], z);
+    if (!p) { pen = false; continue; }
+    if (pen) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); pen = true; }
+  }
+}
+function polyline(flat, z, color, width, dash) {
+  if (!flat || flat.length < 4) return;
+  ctx.beginPath(); floorPath(flat, z);
+  ctx.strokeStyle = color; ctx.lineWidth = width; ctx.setLineDash(dash || []);
+  ctx.stroke(); ctx.setLineDash([]);
+}
+function circlePts(x, y, r, n = 64) {
+  const pts = [];
+  for (let i = 0; i <= n; i++) pts.push(x + r * Math.cos(2 * Math.PI * i / n), y + r * Math.sin(2 * Math.PI * i / n));
+  return pts;
+}
+function dot(x, y, z, r, color) {
+  const p = proj(x, y, z);
+  if (!p) return;
+  ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, 2 * Math.PI);
+  ctx.fillStyle = color; ctx.fill();
+  ctx.lineWidth = 1.5; ctx.strokeStyle = C.ring; ctx.stroke();
+}
+function label(x, y, z, text, color, dy = 0) {
+  const p = proj(x, y, z);
+  if (!p) return;
+  ctx.font = "600 12px system-ui, sans-serif";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.lineWidth = 3; ctx.strokeStyle = C.halo;
+  ctx.strokeText(text, p[0], p[1] + dy);
+  ctx.fillStyle = color; ctx.fillText(text, p[0], p[1] + dy);
+}
+
+// ---- solids: prisms as faces, sorted back to front
+const LIGHT = (() => { const l = [0.35, -0.55, 0.76], n = Math.hypot(...l); return l.map(v => v / n); })();
+function shade(hex, n) {
+  const k = 0.62 + 0.38 * Math.max(0, n[0] * LIGHT[0] + n[1] * LIGHT[1] + n[2] * LIGHT[2]);
+  const v = parseInt(hex.slice(1), 16);
+  return `rgb(${Math.round((v >> 16 & 255) * k)},${Math.round((v >> 8 & 255) * k)},${Math.round((v & 255) * k)})`;
+}
+// Adds the faces of `flat` (a polygon) extruded from z0 to z1.
+function prism(faces, flat, z0, z1, color, edge) {
+  const n = flat.length / 2;
+  if (n < 3) return;
+  let area = 0;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; area += flat[2 * i] * flat[2 * j + 1] - flat[2 * j] * flat[2 * i + 1]; }
+  const ccw = area > 0;
+  for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n, ax = flat[2 * i], ay = flat[2 * i + 1], bx = flat[2 * j], by = flat[2 * j + 1];
+    let nx = by - ay, ny = ax - bx;               // outward for a CCW polygon
+    if (!ccw) { nx = -nx; ny = -ny; }
+    const len = Math.hypot(nx, ny) || 1;
+    nx /= len; ny /= len;
+    const mx = (ax + bx) / 2, my = (ay + by) / 2;
+    // back faces: away from the camera
+    if ((P.c[0] - mx) * nx + (P.c[1] - my) * ny < 0) continue;
+    faces.push({ pts: [[ax, ay, z0], [bx, by, z0], [bx, by, z1], [ax, ay, z1]], fill: shade(color, [nx, ny, 0]), edge,
+                 depth: depthOf(mx, my, (z0 + z1) / 2) });
+  }
+  const top = [];
+  let cx = 0, cy = 0;
+  for (let i = 0; i < n; i++) { top.push([flat[2 * i], flat[2 * i + 1], z1]); cx += flat[2 * i]; cy += flat[2 * i + 1]; }
+  faces.push({ pts: top, fill: shade(color, [0, 0, 1]), edge, depth: depthOf(cx / n, cy / n, z1) - 1e-3, top: true });
+}
+// Adds the faces of a convex solid: the flat convex `ring` (3-D points, in
+// order) swept along `ext`. Faces turned away from the camera are left out.
+function sweep(faces, ring, ext, color, edge) {
+  const n = ring.length, top = ring.map(q => [q[0] + ext[0], q[1] + ext[1], q[2] + ext[2]]);
+  let c = [0, 0, 0];
+  for (const q of ring) for (let k = 0; k < 3; k++) c[k] += (q[k] + ext[k] / 2) / n;
+  const add = pts => {
+    const m = [0, 0, 0];
+    for (const q of pts) for (let k = 0; k < 3; k++) m[k] += q[k] / pts.length;
+    const a = [pts[1][0] - pts[0][0], pts[1][1] - pts[0][1], pts[1][2] - pts[0][2]];
+    const b = [pts[2][0] - pts[0][0], pts[2][1] - pts[0][1], pts[2][2] - pts[0][2]];
+    let nv = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+    const len = Math.hypot(...nv) || 1;
+    nv = nv.map(v => v / len);
+    if (nv[0] * (m[0] - c[0]) + nv[1] * (m[1] - c[1]) + nv[2] * (m[2] - c[2]) < 0) nv = nv.map(v => -v);  // outward
+    if ((P.c[0] - m[0]) * nv[0] + (P.c[1] - m[1]) * nv[1] + (P.c[2] - m[2]) * nv[2] < 0) return;          // back face
+    faces.push({ pts, fill: shade(color, nv), edge, depth: depthOf(m[0], m[1], m[2]) - (pts.length > 4 ? 1e-3 : 0) });
+  };
+  add(ring); add(top);
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n; add([ring[i], ring[j], top[j], top[i]]); }
+}
+
+// A vehicle's parts (see trace_writer.hpp): boxes, wheels and upright
+// cylinders. The body takes the robot's colour, the wheels are dark, an arm
+// and its gripper are metal.
+function addParts(faces, parts, color) {
+  for (const [kind, x, y, z, yaw, L, W, Hh, name] of parts) {
+    const c = Math.cos(yaw), s = Math.sin(yaw);
+    const fill = kind == "w" ? C.wheel : /^(arm|gripper)/.test(name || "") ? C.metal : color;
+    const edge = "rgba(0,0,0,.25)";
+    if (kind == "w") {          // a disc in the part's x-z plane, swept along its y axis
+      const r = L / 2, ring = [];
+      for (let k = 0; k < 14; k++) {
+        const a = 2 * Math.PI * k / 14, lx = r * Math.cos(a), lz = r * Math.sin(a);
+        ring.push([x + c * lx + s * W / 2, y + s * lx - c * W / 2, z + lz]);
+      }
+      sweep(faces, ring, [-s * W, c * W, 0], fill, edge);
+    } else if (kind == "c") {   // a circle swept upwards
+      const ring = [];
+      for (let k = 0; k < 20; k++) {
+        const a = 2 * Math.PI * k / 20;
+        ring.push([x + L / 2 * Math.cos(a), y + W / 2 * Math.sin(a), z - Hh / 2]);
+      }
+      sweep(faces, ring, [0, 0, Hh], fill, edge);
+    } else {                    // a box
+      const ring = [[1, 1], [-1, 1], [-1, -1], [1, -1]].map(([u, v]) =>
+        [x + c * u * L / 2 - s * v * W / 2, y + s * u * L / 2 + c * v * W / 2, z - Hh / 2]);
+      sweep(faces, ring, [0, 0, Hh], fill, edge);
+    }
+  }
+}
+
+function depthOf(x, y, z) { return (x - P.c[0]) * P.f[0] + (y - P.c[1]) * P.f[1] + (z - P.c[2]) * P.f[2]; }
+function paintFaces(faces) {
+  faces.sort((a, b) => b.depth - a.depth);
+  for (const f of faces) {
+    ctx.beginPath();
+    let ok = true;
+    f.pts.forEach((q, i) => {
+      const p = proj(q[0], q[1], q[2]);
+      if (!p) { ok = false; return; }
+      if (i) ctx.lineTo(p[0], p[1]); else ctx.moveTo(p[0], p[1]);
+    });
+    if (!ok) continue;
+    ctx.closePath();
+    ctx.fillStyle = f.fill; ctx.fill();
+    // a hairline of the face's own colour hides the seams between faces
+    ctx.strokeStyle = f.edge || f.fill; ctx.lineWidth = f.edge ? 1 : 0.75; ctx.stroke();
+  }
+}
+
+function bestAt(r, it) {
+  const list = T.best.get(r);
+  if (!list) return null;
+  let lo = 0, hi = list.length - 1, found = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid].it <= it) { found = list[mid]; lo = mid + 1; } else hi = mid - 1;
+  }
+  return found;
+}
+
+// Heights of the floor overlays, so that they lie on the floor in order.
+const Z = { roadmap: 0.01, tree: 0.02, path: 0.03, change: 0.04, debug: 0.05 };
+
+function paint() {
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  if (!T.scene) return;
+  setup();
+  ctx.lineCap = "round"; ctx.lineJoin = "round";
+  const sc = T.scene, k = S.mode == "solution" ? T.last : S.it;
+  const [x0, y0] = sc.min, [x1, y1] = sc.max;
+
+  // the floor: a slab
+  const floor = [];
+  prism(floor, [x0, y0, x1, y0, x1, y1, x0, y1], -0.4, 0, C.floor);
+  paintFaces(floor);
+  ctx.beginPath();
+  for (let x = Math.ceil(x0 / 5) * 5; x <= x1; x += 5) floorPath([x, y0, x, y1], 0);
+  for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) floorPath([x0, y, x1, y], 0);
+  ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.stroke();
+
+  if (T.roadmap && visible("roadmap")) {
+    const n = T.roadmap.nodes, e = T.roadmap.edges;
+    ctx.beginPath();
+    for (let i = 0; i < e.length; i += 2)
+      floorPath([n[2 * e[i]], n[2 * e[i] + 1], n[2 * e[i + 1]], n[2 * e[i + 1] + 1]], Z.roadmap);
+    ctx.strokeStyle = C.roadmap; ctx.lineWidth = 1; ctx.stroke();
+  }
+
+  // the tree at iteration k
+  const E = T.edge, N = E.ax.n, ax = E.ax.a, ay = E.ay.a, bx = E.bx.a, by = E.by.a, born = E.born.a, died = E.died.a,
+        rob = E.robot.a;
+  const segment = i => {
+    const a = proj(ax[i], ay[i], Z.tree), b = proj(bx[i], by[i], Z.tree);
+    if (a && b) { ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); }
+  };
+  if (visible("tree") && N) {
+    const multi = T.robots > 1;
+    for (let r = 0; r < (multi ? T.robots : 1); r++) {
+      ctx.beginPath();
+      for (let i = 0; i < N; i++) if (born[i] <= k && died[i] > k && (!multi || rob[i] == r)) segment(i);
+      ctx.strokeStyle = multi ? ROBOT_COLORS[r % ROBOT_COLORS.length] : C.tree;
+      ctx.globalAlpha = multi ? 0.6 : 0.85;
+      ctx.lineWidth = 1; ctx.stroke();
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  // the paths, then what the iteration changed
+  if (visible("best"))
+    for (const r of T.best.keys()) { const b = bestAt(r, k); if (b) polyline(b.pts, Z.path, C.best, 3.5); }
+  if (visible("discrete"))
+    T.discrete.forEach((p, r) => p && polyline(p, Z.path, ROBOT_COLORS[r % ROBOT_COLORS.length], 3, [8, 6]));
+  if (T.solution && (S.mode == "solution" || k >= T.last) && visible("solution"))
+    T.solution.robots.forEach(r => {
+      const pts = [];
+      for (let i = 0; i < r.cfgs.length; i += 3) pts.push(r.cfgs[i], r.cfgs[i + 1]);
+      polyline(pts, Z.path, C.best, 4);
+    });
+  if (S.mode == "iterations" && N) {
+    if (visible("removed")) {
+      ctx.beginPath();
+      for (let i = 0; i < N; i++) if (died[i] == k) segment(i);
+      ctx.strokeStyle = C.removed; ctx.lineWidth = 2; ctx.setLineDash([5, 4]); ctx.stroke(); ctx.setLineDash([]);
+    }
+    if (visible("added")) {
+      ctx.beginPath();
+      for (let i = 0; i < N; i++) if (born[i] == k && died[i] > k) segment(i);
+      ctx.strokeStyle = C.added; ctx.lineWidth = 3; ctx.stroke();
+    }
+  }
+
+  // goals: discs on the floor
+  if (visible("goals"))
+    sc.goals.forEach(([x, y, rad]) => {
+      ctx.beginPath(); floorPath(circlePts(x, y, rad), Z.path);
+      ctx.fillStyle = "rgba(60,207,110,.12)"; ctx.fill();
+      ctx.strokeStyle = C.goal; ctx.lineWidth = 2; ctx.setLineDash([6, 4]); ctx.stroke(); ctx.setLineDash([]);
+    });
+
+  // the planner's drawings of iteration k that lie on the floor
+  const d = S.mode == "iterations" ? T.detail.get(k) : null;
+  const shown = d ? d.draws.filter(s => visible("debug:" + s.layer)) : [];
+  for (const s of shown) {
+    const color = colorOf(s.layer), p = s.pts;
+    if (s.kind == "l" || s.kind == "s") polyline(p, Z.debug, color, 2.5);
+    else if (s.kind == "c") {
+      ctx.beginPath(); floorPath(circlePts(p[0], p[1], s.extra), Z.debug);
+      ctx.fillStyle = color + "14"; ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.8; ctx.stroke();
+    }
+  }
+
+  // solids: obstacles, robots, objects
+  const faces = [];
+  if (visible("obstacles"))
+    for (const p of [...sc.obstacles, ...sc.walls]) prism(faces, p, 0, HEIGHT.obstacle, C.obstacle);
+  const robots = [];  // [parts, color]
+  if (visible("robots")) {
+    // The solution's bodies at the step shown; while stepping through the
+    // iterations, at their start (robots the scene does not give, and the
+    // objects a task moves, are known only from the solution).
+    const fromSolution = S.mode == "solution" || !(sc.robots || []).some(p => p.length);
+    const step = S.mode == "solution" ? S.step : 0;
+    if (T.solution) {
+      T.solution.objects.forEach(o => {
+        if (!o.frames.length) return;
+        const k = Math.min(step, o.frames.length - 1), z = (o.lift || [])[k] || 0;
+        for (const p of o.frames[k]) prism(faces, p, z, z + (o.height || HEIGHT.object), C.object, "rgba(0,0,0,.25)");
+      });
+    }
+    if (fromSolution && T.solution)
+      T.solution.robots.forEach((r, i) => {
+        if (!r.frames.length) return;
+        const s = Math.min(step, r.frames.length - 1);
+        robots.push([r.frames[s], ROBOT_COLORS[i % ROBOT_COLORS.length]]);
+      });
+    else if (!fromSolution)
+      sc.robots.forEach((parts, i) => parts.length && robots.push([parts, ROBOT_COLORS[i % ROBOT_COLORS.length]]));
+    for (const [parts, color] of robots) addParts(faces, parts, color);
+  }
+  paintFaces(faces);
+  for (const [parts] of robots) heading(parts[0]);
+
+  // points and labels: on top
+  for (const s of shown) {
+    const color = colorOf(s.layer), p = s.pts;
+    if (s.kind == "p") for (let i = 0; i < p.length; i += 2) dot(p[i], p[i + 1], Z.debug, 4.5, color);
+  }
+  for (const s of shown) if (s.kind == "t") label(s.pts[0], s.pts[1], Z.debug, s.extra, colorOf(s.layer), -12);
+  if (visible("goals"))
+    sc.goals.forEach(([x, y, rad], i) => label(x, y, 0.3, sc.goals.length > 1 ? "G" + i : "Goal", C.goal));
+}
+
+// An arrow on the robot's roof along its heading.
+// An arrow on top of a box body: the way the robot faces. A round body has
+// no front, so no arrow.
+function heading(body) {
+  if (!body || body[0] != "b") return;
+  const [, x, y, z, th, L, W, Hh] = body;
+  const top = z + Hh / 2 + 0.01, c = Math.cos(th), s = Math.sin(th), a = 0.35 * L, w = Math.min(0.3 * W, 0.25 * L);
+  const tip = proj(x + a * c, y + a * s, top), base = proj(x - a * c, y - a * s, top);
+  const left = proj(x + (a - w) * c - w * s, y + (a - w) * s + w * c, top);
+  const right = proj(x + (a - w) * c + w * s, y + (a - w) * s - w * c, top);
+  if (!tip || !base || !left || !right) return;
+  ctx.beginPath(); ctx.moveTo(base[0], base[1]); ctx.lineTo(tip[0], tip[1]);
+  ctx.moveTo(left[0], left[1]); ctx.lineTo(tip[0], tip[1]); ctx.lineTo(right[0], right[1]);
+  ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.lineCap = "round"; ctx.stroke();
+}
+
+// ----------------------------------------------------------- the play bar ----
+const fmt = n => n.toLocaleString("en-US");
+const fmtCost = v => (v == null ? "–" : Number(v).toPrecision(5).replace(/\.?0+$/, ""));
+
+// The last iteration to show: while the planner is paused, the one it ran
+// last (the trace already names the one it waits before).
+function maxIt() { return Math.max(0, T.last - (S.live && S.plannerState == "paused" ? 1 : 0)); }
+
+function showBar() {
+  const sol = S.mode == "solution";
+  const max = sol ? Math.max(0, solutionSteps() - 1) : maxIt();
+  const value = sol ? S.step : S.it;
+  const sl = $("slider");
+  sl.max = max; sl.value = value;
+  sl.style.setProperty("--done", (max ? 100 * value / max : 0) + "%");
+  $("play").innerHTML = S.playing ? ICON.pause : ICON.play;
+  $("play").title = S.playing ? "Pause (Space)" : "Play (Space)";
+  $("pos").innerHTML = sol ? `step <b>${fmt(S.step + 1)}</b> / ${fmt(max + 1)}`
+                           : `iteration <b>${fmt(S.it)}</b> / ${fmt(max)}`;
+  $("speed").style.display = sol ? "none" : "";
+  $("live").classList.toggle("on", S.live && !S.follow && !sol);
+  const sb = $("solution");
+  sb.disabled = !solutionSteps();
+  sb.textContent = sol ? "Back to iterations" : "Play solution";
+  sb.classList.toggle("on", !sol && !!solutionSteps());
+  $("marks").style.display = sol ? "none" : "";
+  showDetails();
+}
+
+// The right panel: what the iteration did (the planner's note), its values,
+// what holds then (context), and the run's result.
+function showDetails() {
+  const note = $("note"), tables = $("tables");
+  tables.innerHTML = "";
+  const table = (title, rows) => {
+    if (!rows.length) return;
+    const t = document.createElement("div");
+    t.className = "table";
+    const h = document.createElement("h3"); h.textContent = title; t.appendChild(h);
+    for (const [k, v] of rows) {
+      const r = document.createElement("div");
+      r.className = String(v).length > 18 || String(v).includes("\n") ? "row long" : "row";
+      const a = document.createElement("span"); a.className = "k"; a.textContent = k; a.title = k;
+      const b = document.createElement("span"); b.className = "v"; b.textContent = v; b.title = v;
+      r.append(a, b); t.appendChild(r);
+    }
+    tables.appendChild(t);
+  };
+  const r = T.result;
+  // Metrics that repeat a row above them, or say nothing for one robot.
+  const SAID = (k, v, r) => k == "TotalRunTime" || (k == "NrRobots" && v == 1) ||
+                            ((k == "AvgPathLength" || k == "BestCost") && fmtCost(v) == fmtCost(r.length));
+  const result = r ? [["status", r.status.replace(/_/g, " ")], ["path length", fmtCost(r.length)],
+                      ["planning time", Number(r.seconds).toFixed(3) + " s"],
+                      ...(T.run ? [["seed", String(T.run.seed)]] : []),
+                      ...Object.entries(r.metrics).filter(([k, v]) => !SAID(k, v, r))
+                                                  .map(([k, v]) => [k, fmtCost(v)])] : [];
+  if (S.mode == "solution") {
+    $("detailTitle").textContent = `Solution · step ${fmt(S.step + 1)}`;
+    note.className = "";
+    note.textContent = "The robots drive the solution.";
+    table("Run", result);
+    return;
+  }
+  const k = S.it, d = T.detail.get(k);
+  $("detailTitle").textContent = `Iteration ${fmt(k)}`;
+  let text = d && d.notes.length ? d.notes.join("\n") : "";
+  if (!text) {
+    note.className = "quiet";
+    text = k == 0 ? "Before the first iteration: the planner sets up."
+         : T.detailEnd != null && k >= T.detailEnd ? `The planner's notes were kept for the first ${fmt(T.detailEnd - 1)} iterations.`
+         : "Nothing to report in this iteration.";
+  } else note.className = "";
+  note.textContent = text;
+  table("This iteration", d ? d.values : []);
+  // what holds at k
+  const held = new Map();
+  for (const c of T.context) { if (c.it > k) break; if (c.value === "") held.delete(c.key); else held.set(c.key, c.value); }
+  if (!held.has("best cost"))
+    for (const r of T.best.keys()) { const b = bestAt(r, k); if (b) held.set(T.best.size > 1 ? `best cost ${r}` : "best cost", fmtCost(b.cost)); }
+  table("Context", [...held]);
+  table("Run", result);
+}
+
+let marksKey = "";
+function showMarks() {
+  // Improvements of the best path, as ticks on the slider.
+  const pts = [];
+  for (const list of T.best.values()) for (const b of list) pts.push(b);
+  const key = pts.length + ":" + T.last;
+  if (key == marksKey) return;
+  marksKey = key;
+  const box = $("marks");
+  box.innerHTML = "";
+  const max = maxIt() || 1;
+  for (const b of pts) {
+    const i = document.createElement("i");
+    i.style.left = (100 * b.it / max) + "%";
+    box.appendChild(i);
+  }
+  box.title = pts.length ? "Green ticks: the best path improved" : "";
+}
+
+function showTitle() {
+  const st = $("status"), r = T.result;
+  $("planner").textContent = r ? r.planner : T.run ? T.run.planner : "";
+  $("runName").hidden = $("runName").textContent == $("planner").textContent;
+  let text, cls = "";
+  if (S.live && S.plannerState == "paused") { text = "Paused"; cls = "live"; }
+  else if (S.live) { text = "Planning"; cls = "live"; }
+  else if (r) { text = r.status == "solved" ? "Solved" : r.status.replace(/_/g, " "); cls = r.status == "solved" ? "good" : "bad"; }
+  else text = T.scene ? "Stopped" : "Loading";
+  st.textContent = text; st.className = cls;
+  $("summary").textContent = r && r.status == "solved"
+    ? `length ${fmtCost(r.length)} · ${Number(r.seconds).toFixed(2)} s` : r ? `${Number(r.seconds).toFixed(2)} s` : "";
+  if (T.run) document.title = `${runName} · ${T.run.planner}`;
+  $("plannerCtl").classList.toggle("on", S.live);
+  const paused = S.plannerState == "paused";
+  $("pausePlanner").innerHTML = paused ? ICON.play + "Continue" : ICON.pause + "Pause";
+  $("pausePlanner").title = paused ? "Let the planner run on" : "Pause the planner where it is";
+  $("next").title = S.live && S.plannerState == "paused" ? "Next iteration (→): the planner runs one more" : "Next iteration (→)";
+}
+
+function update() {
+  if (S.follow && S.mode == "iterations") S.it = maxIt();
+  S.it = Math.min(S.it, maxIt());
+  refreshLayers();
+  showMarks();
+  showTitle();
+  showBar();
+  draw();
+}
+
+// The reader moves: follow the planner again only at its last iteration.
+function setIteration(it) {
+  S.it = Math.max(0, Math.min(maxIt(), Math.round(it)));
+  S.follow = S.live && S.it >= maxIt();
+  update();
+}
+function setStep(s) {
+  S.step = Math.max(0, Math.min(solutionSteps() - 1, Math.round(s)));
+  update();
+}
+
+// playback: iterations at the chosen speed, the solution in real time
+let lastFrame = 0, carry = 0;
+function tick(now) {
+  if (!S.playing) return;
+  const dt = Math.min(0.25, (now - lastFrame) / 1000);
+  lastFrame = now;
+  if (S.mode == "solution") {
+    carry += dt / ((T.solution && T.solution.dt) || 0.05);
+    const n = Math.floor(carry); carry -= n;
+    if (n) setStep(S.step + n);
+    if (S.step >= solutionSteps() - 1) { S.playing = false; update(); return; }
+  } else {
+    carry += dt * Number($("speed").value);
+    const n = Math.floor(carry); carry -= n;
+    if (n) setIteration(S.it + n);
+    if (S.it >= maxIt() && !S.live) { S.playing = false; update(); return; }
+  }
+  requestAnimationFrame(tick);
+}
+function play(on) {
+  S.playing = on;
+  if (on) {
+    if (S.mode == "solution" && S.step >= solutionSteps() - 1) S.step = 0;
+    if (S.mode == "iterations" && S.it >= maxIt() && !S.live) S.it = 0;
+    S.follow = false;
+    carry = 0; lastFrame = performance.now();
+    requestAnimationFrame(tick);
+  }
+  update();
+}
+
+$("play").onclick = () => play(!S.playing);
+$("first").onclick = () => { play(false); S.mode == "solution" ? setStep(0) : setIteration(0); };
+$("last").onclick = () => { play(false); S.mode == "solution" ? setStep(solutionSteps() - 1) : setIteration(maxIt()); };
+$("back").onclick = () => { play(false); S.mode == "solution" ? setStep(S.step - 1) : setIteration(S.it - 1); };
+$("next").onclick = () => {
+  play(false);
+  if (S.mode == "solution") return setStep(S.step + 1);
+  // at the planner's last iteration while it is paused: let it run one more
+  if (S.live && S.it >= maxIt() && S.plannerState == "paused") { control("step&n=1"); S.follow = true; return; }
+  setIteration(S.it + 1);
+};
+$("slider").oninput = e => { play(false); S.mode == "solution" ? setStep(+e.target.value) : setIteration(+e.target.value); };
+$("live").onclick = () => { play(false); S.follow = true; update(); };
+$("solution").onclick = () => {
+  if (S.mode == "solution") { S.mode = "iterations"; play(false); return; }
+  S.mode = "solution"; S.step = 0; play(true);
+};
+document.addEventListener("keydown", e => {
+  if (e.target.tagName == "INPUT" && e.target.type != "range" || e.target.tagName == "SELECT") return;
+  const step = e.shiftKey ? 100 : 1;
+  if (e.key == " ") { e.preventDefault(); play(!S.playing); }
+  else if (e.key == "ArrowLeft") { e.preventDefault(); play(false); S.mode == "solution" ? setStep(S.step - step) : setIteration(S.it - step); }
+  else if (e.key == "ArrowRight") { e.preventDefault(); if (step == 1) $("next").onclick(); else setIteration(S.it + step); }
+  else if (e.key == "Home") $("first").onclick();
+  else if (e.key == "End") $("last").onclick();
+  else if (e.key == "f") { fit(); draw(); }
+  else if (e.key == "t") $("topView").onclick();
+});
+
+// ------------------------------------------------------------- the planner ----
+async function control(cmd) {
+  try {
+    const r = await fetch("control?cmd=" + cmd, { method: "POST" });
+    if (r.ok) planner(await r.json());
+  } catch (e) {}
+}
+function planner(s) {
+  S.phase = s.phase;
+  S.plannerState = s.state;
+  const live = s.phase == "planning";
+  if (S.live && !live) S.follow = false;
+  S.live = live;
+  update();
+}
+$("pausePlanner").onclick = () => control(S.plannerState == "paused" ? "continue" : "pause");
+$("stopPlanner").onclick = () => control("stop");
+
+async function watchPlanner() {
+  for (;;) {
+    try {
+      const r = await fetch("control");
+      if (r.status == 404) { if (S.live) planner({ phase: "finished" }); return; }
+      if (r.ok) planner(await r.json());
+    } catch (e) {}
+    await new Promise(ok => setTimeout(ok, 500));
+  }
+}
+
+// ------------------------------------------------------------ the reading ----
+let offset = 0, traceId = null;
+const decoder = new TextDecoder();
+
+async function read() {
+  for (;;) {
+    let r;
+    try { r = await fetch("trace?from=" + offset); } catch (e) { await new Promise(ok => setTimeout(ok, 1000)); continue; }
+    if (!r.ok) { $("loadingText").textContent = "This run has no trace."; return; }
+    const id = r.headers.get("X-Trace-Id"), total = +r.headers.get("X-Trace-Size"), live = r.headers.get("X-Live") == "1";
+    if (traceId && id != traceId) { location.reload(); return; }  // the run was replaced
+    traceId = id;
+    const bytes = new Uint8Array(await r.arrayBuffer());
+    if (bytes.length) {
+      const text = decoder.decode(bytes);
+      offset += bytes.length;
+      let start = 0;
+      for (;;) {
+        const end = text.indexOf("\n", start);
+        if (end < 0) break;
+        if (end > start) { try { apply(JSON.parse(text.slice(start, end))); } catch (e) {} }
+        start = end + 1;
+      }
+      if (!cam.fitted) fit();
+      update();
+    }
+    const behind = offset < total;
+    $("loadingText").textContent = `Loading the run… ${total ? Math.round(100 * offset / total) : 0}%`;
+    if (!behind) $("loading").classList.add("done");
+    if (!behind && !live && !S.live) return;   // the whole run
+    if (!behind) await new Promise(ok => setTimeout(ok, 250));
+  }
+}
+
+$("runName").textContent = runName;  // hidden while it repeats the planner's name
+document.title = runName;
+showViewButton();
+resize();
+update();
+watchPlanner();
+read();
+</script>
+</body>
+</html>
