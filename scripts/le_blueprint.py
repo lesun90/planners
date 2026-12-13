@@ -1,10 +1,11 @@
-"""The Rerun viewer layout for a planning run: one view, the log, the result.
+"""The Rerun viewer layout for a planning run: one view, the log, the cost, the result.
 
-    World    the scene, the abstraction, the planner's tree, the solution path
-             and the robots, in 3-D. It shows all the data up to the time cursor,
-             so the tree is the tree at that time.
-    Log      the planner's glog messages (LOG(INFO), LOG(ERROR)), at their time
-    Result   the planner's summary
+    World      the scene, the abstraction, the planner's tree, the solution path
+               and the robots, in 3-D. It shows all the data up to the time cursor,
+               so the tree is the tree at that time.
+    Log        the planner's glog messages (LOG(INFO), LOG(ERROR)), at their time
+    Best cost  anytime planners: the cost of the best solution over time
+    Result     the planner's summary
 
 One timeline, "time": seconds since the run started. The tree grows while the
 planner runs, then the robots drive along the solution. Scrub or replay it to
@@ -36,8 +37,10 @@ def blueprint() -> rrb.Blueprint:
                               background=[236, 238, 242], line_grid=rrb.archetypes.LineGrid3D(visible=False))
     log = rrb.TextLogView(name="Log", origin="/log")
     result = rrb.TextDocumentView(name="Result", origin="/result")
+    # Anytime planners (rrt_star): the best cost over time. Empty for the others.
+    cost = rrb.TimeSeriesView(name="Best cost", origin="/progress")
     return rrb.Blueprint(
-        rrb.Vertical(world, rrb.Horizontal(log, result, column_shares=[3, 1]), row_shares=[3, 1]),
+        rrb.Vertical(world, rrb.Horizontal(log, cost, result, column_shares=[3, 2, 1]), row_shares=[3, 1]),
         rrb.BlueprintPanel(state="collapsed"),
         rrb.SelectionPanel(state="collapsed"),
         rrb.TimePanel(state="expanded"),

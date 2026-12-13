@@ -13,6 +13,17 @@
 //   world/abstraction/edges, world/abstraction/nodes                    (static)
 //   world/planner/tree/robot_<r>    one row of new edges per iteration: the view
 //                                   shows every row up to the time cursor
+//   world/planner/tree_now/robot_<r>/<k>
+//                                   trees that rewire (RRT*): the whole tree as it
+//                                   was at a time, one entity per snapshot. Each
+//                                   snapshot hides the one before (and the rows of
+//                                   tree/robot_<r>) with a transform that shrinks
+//                                   it under the floor: transforms are taken at
+//                                   the time cursor, so the view shows the tree
+//                                   of that time, live and in a replay.
+//   world/planner/best/robot_<r>/<k> anytime planners: the best path so far, the
+//                                   same way, one entity per improvement
+//   progress/best_cost/robot_<r>    the best cost over time (Scalar)
 //   world/planner/discrete/robot_<r>                                    (static)
 //   world/solution/robot_<r>/path                                       (static)
 //   world/robots/robot_<r>/<part>   mesh (static) and pose: at the start at 0,

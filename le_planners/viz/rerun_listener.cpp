@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <map>
@@ -21,6 +22,7 @@
 #include <set>
 #include <sstream>
 #include <thread>
+#include <unordered_map>
 #include <utility>
 
 namespace le_planners::viz
@@ -373,6 +375,9 @@ namespace le_planners::viz
                         hi = {std::max(hi[0], v[0]), std::max(hi[1], v[1])};
                     }
                 ground.Prism(geometry::Polygon::FromBox(lo[0], lo[1], hi[0], hi[1]).Vertices(), -kGroundDepth, 0, true);
+                hidden_at_ = rerun::components::Translation3D(static_cast<float>((lo[0] + hi[0]) / 2),
+                                                              static_cast<float>((lo[1] + hi[1]) / 2),
+                                                              static_cast<float>(-kGroundDepth / 2));
                 streams_.LogStatic("world/scene/ground", ground.Build(kGround));
 
                 Mesh obstacles, walls;
@@ -450,10 +455,44 @@ namespace le_planners::viz
             void OnTreeEdge(const int robot, const Point2& a, const Point2& b) override
             {
                 std::lock_guard lock(mutex_);
-                auto&           buf = edges_[robot];
-                buf.push_back({P3(a[0], a[1], kTreeZ), P3(b[0], b[1], kTreeZ)});
+                const rerun::Position3D from = P3(a[0], a[1], kTreeZ), to = P3(b[0], b[1], kTreeZ);
+                auto&                   tree = trees_[robot];
+                tree.Add(from, to);
+                if(tree.rewires)
+                    return;  // drawn by the next snapshot
+                auto& buf = edges_[robot];
+                buf.push_back({from, to});
                 if(static_cast<int>(buf.size()) >= opt_.tree_batch)
                     FlushEdges();
+            }
+
+            void OnTreeEdgeRemoved(const int robot, const Point2& a, const Point2& b) override
+            {
+                std::lock_guard lock(mutex_);
+                auto& tree = trees_[robot];
+                if(!tree.rewires)
+                {
+                    // From now on this tree is drawn as snapshots: the rows logged
+                    // so far cannot lose an edge.
+                    FlushEdges();
+                    tree.StartRewiring();
+                    edges_[robot].clear();
+                }
+                tree.Remove(P3(a[0], a[1], kTreeZ), P3(b[0], b[1], kTreeZ));
+            }
+
+            void OnBestPath(const int robot, const std::vector<Point2>& path, const double cost) override
+            {
+                std::lock_guard lock(mutex_);
+                FlushEdges();
+                streams_.SetTime(clock_());
+                std::vector<rerun::Position3D> strip;
+                for(const auto& q : path)
+                    strip.push_back(P3(q[0], q[1], kPathZ));
+                int& k = best_count_[robot];
+                LogShown("world/planner/best/robot_" + std::to_string(robot), k++,
+                         OneStrip(std::move(strip)).with_colors(Palette(robot)).with_radii(0.12f));
+                streams_.Log("progress/best_cost/robot_" + std::to_string(robot), rerun::Scalar(cost));
             }
 
             void OnDiscretePaths(const algo::Roadmap& rm, const algo::MultiAgentPaths& paths) override
@@ -475,9 +514,13 @@ namespace le_planners::viz
             void OnFinish(const PlannerResult& res, const std::vector<Vehicle*>& vehicles) override
             {
                 std::lock_guard lock(mutex_);
-                FlushEdges();
+                FlushEdges(/*final=*/true);
                 std::ostringstream summary;
                 summary << res.planner << ": " << le_planners::ToString(res.status) << " in " << res.seconds << " s\n";
+                if(!res.cost_trace.empty())
+                    summary << "first solution: " << res.cost_trace.front().seconds << " s, cost "
+                            << res.cost_trace.front().cost << "\nbest cost: " << res.cost_trace.back().cost << " ("
+                            << res.cost_trace.size() << " improvements)\n";
                 for(const auto& [k, v] : res.metrics.values)
                     summary << k << " = " << v << "\n";
                 streams_.LogStatic("result", rerun::TextDocument(summary.str()));
@@ -633,11 +676,119 @@ namespace le_planners::viz
                 LogParts(r, BoxesOnWheels(shape, c[2]));
             }
 
+            /// The edges of one robot's tree, for trees that rewire: they are drawn
+            /// whole, as snapshots, once an edge has gone.
+            struct TreeEdgeSet
+            {
+                using Edge = std::array<rerun::Position3D, 2>;  // from, to
+
+                std::vector<Edge> edges;  // index = the order they came in
+                std::vector<bool> alive;
+                std::unordered_multimap<std::uint64_t, std::size_t> by_end;  // key of `to` -> index, once it rewires
+                std::size_t num_alive = 0;
+                bool        rewires   = false;  // an edge has gone: draw snapshots
+                bool        dirty     = false;  // changed since the last snapshot
+                double      last_snapshot = -1e300;
+                int         snapshots     = 0;
+
+                static std::uint64_t Key(const rerun::Position3D& p)
+                {
+                    std::uint32_t x = 0, y = 0;
+                    std::memcpy(&x, &p.xyz.xyz[0], sizeof x);
+                    std::memcpy(&y, &p.xyz.xyz[1], sizeof y);
+                    return (static_cast<std::uint64_t>(x) << 32) | y;
+                }
+                static bool Same(const rerun::Position3D& a, const rerun::Position3D& b)
+                {
+                    return a.xyz.xyz[0] == b.xyz.xyz[0] && a.xyz.xyz[1] == b.xyz.xyz[1];
+                }
+                void Add(const rerun::Position3D& from, const rerun::Position3D& to)
+                {
+                    if(rewires)
+                        by_end.emplace(Key(to), edges.size());
+                    edges.push_back({from, to});
+                    alive.push_back(true);
+                    ++num_alive;
+                    dirty = true;
+                }
+                /// The index for Remove, built when the first edge goes (a tree
+                /// that only grows never pays for it).
+                void StartRewiring()
+                {
+                    rewires = true;
+                    by_end.reserve(edges.size());
+                    for(std::size_t i = 0; i < edges.size(); ++i)
+                        if(alive[i])
+                            by_end.emplace(Key(edges[i][1]), i);
+                }
+                void Remove(const rerun::Position3D& from, const rerun::Position3D& to)
+                {
+                    const auto [lo, hi] = by_end.equal_range(Key(to));
+                    for(auto it = lo; it != hi; ++it)
+                        if(alive[it->second] && Same(edges[it->second][0], from) && Same(edges[it->second][1], to))
+                        {
+                            alive[it->second] = false;
+                            by_end.erase(it);
+                            --num_alive;
+                            dirty = true;
+                            return;
+                        }
+                }
+                [[nodiscard]] std::vector<std::vector<rerun::Position3D>> Alive() const
+                {
+                    std::vector<std::vector<rerun::Position3D>> out;
+                    out.reserve(num_alive);
+                    for(std::size_t i = 0; i < edges.size(); ++i)
+                        if(alive[i])
+                            out.push_back({edges[i][0], edges[i][1]});
+                    return out;
+                }
+            };
+
+            /// Logs `data` at <base>/<k> and hides <base>/<k-1>, which it replaces,
+            /// at the current time: see the header for why a transform hides it.
+            template <typename T>
+            void LogShown(const std::string& base, const int k, const T& data)
+            {
+                const std::string shown = base + "/" + std::to_string(k);
+                streams_.Log(shown, data);
+                streams_.Log(shown, rerun::Transform3D::from_translation_scale({0, 0, 0}, rerun::components::Scale3D(1.0f)));
+                if(k > 0)
+                    Hide(base + "/" + std::to_string(k - 1));
+            }
+            void Hide(const std::string& path)
+            {
+                streams_.Log(path, rerun::Transform3D::from_translation_scale(hidden_at_, rerun::components::Scale3D(1e-6f)));
+            }
+
+            /// Logs the whole tree of a robot that rewires, at most every
+            /// snapshot interval (longer for bigger trees, so that a recording
+            /// stays small), or now if `force`. Holds mutex_.
+            void Snapshot(const int robot, TreeEdgeSet& tree, const bool force)
+            {
+                const double now      = clock_();
+                const double interval = std::max(0.2, static_cast<double>(tree.num_alive) / 50000.0);
+                if(!tree.dirty || (!force && now - tree.last_snapshot < interval))
+                    return;
+                streams_.SetTime(now);
+                const std::string base = "world/planner/tree_now/robot_" + std::to_string(robot);
+                if(tree.snapshots == 0)  // the rows logged before the first edge went
+                    Hide("world/planner/tree/robot_" + std::to_string(robot));
+                LogShown(base, tree.snapshots++,
+                         rerun::LineStrips3D(tree.Alive()).with_colors(Palette(robot)).with_radii(kTreeWidth));
+                tree.dirty         = false;
+                tree.last_snapshot = now;
+            }
+
             /// Logs the tree edges added since the last call, one row per robot, at
             /// the current time. The viewer shows every row up to the time cursor,
-            /// so the tree grows as the timeline plays. Holds mutex_.
-            void FlushEdges()
+            /// so the tree grows as the timeline plays. Trees that rewire are
+            /// logged as snapshots instead (`final`: the last one now). Holds mutex_.
+            void FlushEdges(const bool final = false)
             {
+                for(auto& [robot, tree] : trees_)
+                    if(tree.rewires)
+                        Snapshot(robot, tree, final);
                 bool timed = false;
                 for(auto& [robot, buf] : edges_)
                 {
@@ -659,6 +810,9 @@ namespace le_planners::viz
             std::function<double()>                                      clock_;
             std::recursive_mutex                                         mutex_;  // the planner and glog (a LOG inside a locked call re-enters)
             std::map<int, std::vector<std::vector<rerun::Position3D>>>   edges_;
+            std::map<int, TreeEdgeSet>                                   trees_;      // every edge, per robot
+            std::map<int, int>                                           best_count_;  // best paths logged, per robot
+            rerun::components::Translation3D                             hidden_at_{0, 0, -0.25f};  // inside the floor
             std::set<std::string>                                        logged_;  // entities whose mesh is logged
             PlannerResult                                                result_;  // what PlaySolution plays
             std::vector<Vehicle*>                                        vehicles_;
