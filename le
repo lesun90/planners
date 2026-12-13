@@ -1,0 +1,296 @@
+#!/usr/bin/env python3
+"""le: build and run le_planners. Only Docker is needed.
+
+  ./le run CONFIG.conf [options] [field=value ...]         build what changed, then run
+  ./le run CONFIG.conf --viz                               ... and watch it in the browser
+  ./le run PLANNER SCENE.conf ...                          a planner on a scene-only config
+  ./le view out/NAME.rrd                                   show a recording in the browser
+  ./le list | ./le describe NAME                           planners and components | the fields of one
+  ./le build [TARGETS] | ./le test [TARGETS]               Bazel build | tests (default //...)
+  ./le shell                                               a shell in the workspace container
+  ./le setup | ./le stop                                   rebuild the container | stop it
+
+Everything runs in one background container (`workspace` in docker/compose.yaml).
+The first command builds its image, which takes a while; later commands start
+in seconds. --viz prints a link, http://localhost:9090/<name>/, that updates
+live and stays open until you press Ctrl-C; http://localhost:9090/ lists the
+open runs. Set LE_VIZ_PORT to use another port than 9090.
+"""
+
+import argparse
+import os
+import re
+import shlex
+import shutil
+import signal
+import subprocess
+import sys
+import uuid
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+COMPOSE = ["docker", "compose", "-f", str(ROOT / "docker" / "compose.yaml")]
+PORT = os.environ.get("LE_VIZ_PORT", "9090")
+TTY = sys.stdin.isatty() and sys.stdout.isatty()
+NO_DOCKER = "le: Docker is not installed. Install Docker (https://docs.docker.com/get-docker/), then retry."
+
+RUN_HELP = """\
+CONFIG is a run config: le_planners.config.RunConfig in protobuf text format
+(.conf; schema: le_planners/proto/run_config.proto). configs/*.conf are the
+demos, one per planner; configs/scenarios/*.conf hold a scene only, so they
+need a PLANNER. Paths inside a config are relative to the repository root.
+The planner's block holds its fields and components:
+  coop { search { sipp {} } min_steps: 30 }
+
+field=value changes one field of the config (path as in the file):
+  coop.min_steps=30              a planner field (see ./le describe coop)
+  min_steps=30                   the same: names that are not RunConfig fields
+                                 belong to the planner
+  search.sipp={}                 select a component, with its fields
+  robot.car.max_velocity=6       a field of a component
+  termination.max_seconds=30     any RunConfig field
+The value is protobuf text format; strings need no quotes.
+
+Examples:
+  ./le run configs/coop.conf --viz
+  ./le run coop configs/scenarios/case1.conf --robots 3 --time 60 --viz
+  ./le run rrt configs/scenarios/case4_one_robot.conf goal_bias=0.2
+  ./le run coop configs/scenarios/sceneA.conf --search sipp --viz save
+  ./le run configs/eplanner.conf --seed 4 --print-config
+
+With --viz, the robots drive along the solution once planning ends (Ctrl-C
+skips to the end). The first Ctrl-C during planning stops the planner and keeps
+the page; once all is shown, Ctrl-C closes the page. Exit code: 0 solved, 2 not
+solved, 1 error.
+"""
+
+
+def env():
+    e = dict(os.environ)
+    e.setdefault("USER_UID", str(os.getuid()))
+    e.setdefault("USER_GID", str(os.getgid()))
+    return e
+
+
+def docker(args, **kw) -> int:
+    try:
+        return subprocess.call(COMPOSE + args, env=env(), **kw)
+    except FileNotFoundError:
+        sys.exit(NO_DOCKER)
+
+
+def workspace_running() -> bool:
+    try:
+        out = subprocess.run(COMPOSE + ["ps", "--status=running", "--services"], env=env(),
+                             capture_output=True, text=True)
+    except FileNotFoundError:
+        sys.exit(NO_DOCKER)
+    if out.returncode != 0:
+        sys.exit("le: Docker does not answer: " + out.stderr.strip().splitlines()[-1] if out.stderr.strip()
+                 else "le: Docker does not answer. Is the Docker daemon running?")
+    return "workspace" in out.stdout.split()
+
+
+def ensure_workspace():
+    if workspace_running():
+        return
+    have_image = subprocess.run(["docker", "image", "inspect", "le_planners:dev"], capture_output=True).returncode == 0
+    if not have_image:
+        print("le: first use: building the le_planners:dev image. This takes a while (once).", file=sys.stderr)
+    else:
+        print("le: starting the workspace container", file=sys.stderr)
+    if docker(["up", "-d", "--wait", "workspace"], stdout=subprocess.DEVNULL if have_image else None) != 0:
+        sys.exit("le: could not start the workspace container (see above). Is port "
+                 f"{PORT} in use? Set LE_VIZ_PORT to another port.")
+
+
+def exec_in_workspace(cmd, interruptible_token=None) -> int:
+    """Runs `cmd` in the workspace container, in /workspace (this checkout)."""
+    ensure_workspace()
+    full = ["exec"] + ([] if TTY else ["-T", "-e", "LE_WATCH_STDIN=1"]) + \
+        ["-e", f"LE_VIZ_URL=http://localhost:{PORT}", "workspace"] + cmd
+    if TTY or interruptible_token is None:
+        return docker(full)
+    # Without a terminal, ending this process does not end the command in the
+    # container. So keep a pipe to it open: when this process ends, however it
+    # ends, the pipe closes and le_launch.py stops (LE_WATCH_STDIN). And pass
+    # Ctrl-C on, so that the planner stops before the page closes.
+    try:
+        proc = subprocess.Popen(COMPOSE + full, env=env(), stdin=subprocess.PIPE)
+    except FileNotFoundError:
+        sys.exit(NO_DOCKER)
+    try:
+        return proc.wait()
+    except KeyboardInterrupt:
+        subprocess.call(COMPOSE + ["exec", "-T", "workspace", "pkill", "-INT", "-f", interruptible_token], env=env())
+        return proc.wait()
+
+
+# ------------------------------------------------------------------- run ----
+
+def find_config(arg: str) -> Path:
+    """The run config file `arg`: a path, never a bare name."""
+    path = Path(arg)
+    if path.is_file() and path.suffix == ".conf":
+        return path.resolve()
+    if path.is_file():
+        sys.exit(f"le: {arg} is not a run config (.conf). The schema is le_planners/proto/run_config.proto.")
+    hint = ""
+    matches = sorted(str(p.relative_to(ROOT)) for p in ROOT.glob(f"configs/**/{path.stem}.conf"))
+    if matches:
+        hint = " Did you mean " + " or ".join(matches) + "?"
+    sys.exit(f"le: no file '{arg}'. Give the path of a run config, e.g. configs/coop.conf.{hint}")
+
+
+def in_checkout(path: Path, name: str) -> str:
+    """The path of `path` relative to the checkout; files outside are copied into out/.le/."""
+    try:
+        return str(path.relative_to(ROOT))
+    except ValueError:
+        copy = ROOT / "out" / ".le" / (name + path.suffix)
+        copy.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copyfile(path, copy)
+        return str(copy.relative_to(ROOT))
+
+
+# Flags whose value is optional: `--viz` alone means `--viz=web`.
+OPTIONAL_VALUE = {"--viz": ("web", {"none", "web", "save"})}
+
+
+def bare_flags_to_default(argv):
+    """`--viz goal_bias=1` would read goal_bias=1 as the value of --viz: write the default instead."""
+    out = []
+    for i, tok in enumerate(argv):
+        if tok in OPTIONAL_VALUE:
+            default, choices = OPTIONAL_VALUE[tok]
+            if (argv[i + 1] if i + 1 < len(argv) else None) not in choices:
+                tok = f"{tok}={default}"
+        out.append(tok)
+    return out
+
+
+def run_parser():
+    p = argparse.ArgumentParser(prog="le run", usage="le run [PLANNER] CONFIG.conf [options] [field=value ...]",
+                                description="Build what changed, then run a planner on a scenario.",
+                                epilog=RUN_HELP, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("words", nargs="+", metavar="[PLANNER] CONFIG [field=value]",
+                   help="planner name (see ./le list) for a scene-only config; the run config file (.conf), "
+                        "e.g. configs/coop.conf; changes to config fields")
+    run = p.add_argument_group("run")
+    run.add_argument("--seed", type=int, help="random seed")
+    run.add_argument("--time", type=float, metavar="SECONDS", help="time limit")
+    run.add_argument("--max-iterations", type=int, metavar="N", help="iteration limit")
+    run.add_argument("--deterministic", action="store_true",
+                     help="ignore the time limit, so the result depends only on the seed (needs --max-iterations)")
+    run.add_argument("--robots", type=int, metavar="N", help="use the first N robots of a multi-robot query")
+    run.add_argument("--search", metavar="TYPE", help="multi-agent search with its default fields, e.g. coop_astar, "
+                                                      "sipp, pas (same as search.TYPE={})")
+    run.add_argument("--abstraction", metavar="TYPE", help="abstraction with its default fields, e.g. prm, tri")
+    run.add_argument("--robot", metavar="TYPE", help="vehicle model with its default fields, e.g. car, snake")
+    run.add_argument("-o", "--set", dest="sets", action="append", default=[], metavar="FIELD=VALUE",
+                     help="change a config field (same as a trailing field=value); repeatable")
+    out = p.add_argument_group("output")
+    out.add_argument("--viz", choices=["none", "web", "save"], default="none",
+                     help="web (or --viz alone): a live page at http://localhost:%s/<name>/; "
+                          "save: record out/<name>.rrd" % PORT)
+    out.add_argument("--step-seconds", type=float, metavar="S",
+                     help="with --viz web: after planning, the robots drive the solution at S seconds per step "
+                          "(default 0.05, the car's time step; 0: show the end at once)")
+    out.add_argument("--name", help="run name, for the link and the recording (default: the config's file name, "
+                                    "after PLANNER_ if given)")
+    out.add_argument("--result", metavar="NAME", help="also write the result (text format) to out/NAME")
+    out.add_argument("--print-config", action="store_true", help="print the config after all changes instead of running")
+    out.add_argument("--no-build", action="store_true", help="run the last build, without building first")
+    return p
+
+
+def le_demo_args(a, config: str):
+    d = ["--config=" + config] + (["--planner=" + a.planner] if a.planner else [])
+    for flag, value in (("--seed", a.seed), ("--time", a.time), ("--max_iterations", a.max_iterations)):
+        if value is not None:
+            d.append(f"{flag}={value}")
+    if a.deterministic:
+        d.append("--deterministic")
+    if a.result:
+        d.append("--result=out/" + a.result)
+    if a.print_config:
+        d.append("--print_config")
+    if a.step_seconds is not None:
+        d.append(f"--viz_step_seconds={a.step_seconds}")
+    # Components first, so that changes to their fields apply to the new one.
+    d += [f"{k}.{getattr(a, k)}={{}}" for k in ("search", "abstraction", "robot") if getattr(a, k)]
+    if a.robots is not None:
+        d.append(f"scene.multi_robot.num_robots={a.robots}")
+    return d + a.sets + a.changes
+
+
+def cmd_run(argv) -> int:
+    p = run_parser()
+    a = p.parse_intermixed_args(bare_flags_to_default(argv))
+    words = [w for w in a.words if "=" not in w]
+    a.changes = [w for w in a.words if "=" in w]
+    for c in a.sets:
+        if "=" not in c:
+            p.error(f"'{c}' is not field=value")
+    if len(words) == 1:
+        a.planner, config_arg = None, words[0]
+    elif len(words) == 2:
+        a.planner, config_arg = words
+    else:
+        p.error("expected [PLANNER] CONFIG.conf, got: " + " ".join(words))
+    config = find_config(config_arg)
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", a.name or (f"{a.planner}_{config.stem}" if a.planner else config.stem))
+    token = "le-" + uuid.uuid4().hex[:12]
+    viz = "none" if a.print_config else a.viz
+    launch = ["python3", "scripts/le_launch.py", "run", "--name", name, "--viz", viz, "--token", token,
+              "--title=" + shlex.join(["./le", "run", *argv])] + (["--no-build"] if a.no_build else [])
+    return exec_in_workspace(launch + ["--"] + le_demo_args(a, in_checkout(config, name)), token)
+
+
+def cmd_view(argv) -> int:
+    p = argparse.ArgumentParser(prog="le view", description="Show a recording (out/NAME.rrd) in the browser.")
+    p.add_argument("file")
+    p.add_argument("--name", help="name for the link (default: the file name)")
+    a = p.parse_args(argv)
+    path = Path(a.file).resolve()
+    if not path.is_file():
+        sys.exit(f"le: no file {a.file}")
+    name = a.name or path.stem
+    token = "le-" + uuid.uuid4().hex[:12]
+    return exec_in_workspace(["python3", "scripts/le_launch.py", "view", "--name", name, "--token", token,
+                              in_checkout(path, name)], token)
+
+
+def le_demo(*flags) -> int:
+    return exec_in_workspace(["python3", "scripts/le_launch.py", "run", "--name", "info", "--", *flags])
+
+
+COMMANDS = {
+    "run": cmd_run,
+    "view": cmd_view,
+    "list": lambda argv: le_demo("--list"),
+    "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),
+    "build": lambda argv: exec_in_workspace(["bazel", "build", "--config=release", *(argv or ["//..."])]),
+    "test": lambda argv: exec_in_workspace(["bazel", "test", "--config=release", *(argv or ["//..."])]),
+    "shell": lambda argv: exec_in_workspace(["bash", *argv]),
+    "setup": lambda argv: docker(["build", "workspace"]) or docker(["up", "-d", "--wait", "--force-recreate", "workspace"]),
+    "stop": lambda argv: docker(["rm", "-sf", "workspace"]),
+}
+
+
+def main(argv) -> int:
+    if not argv or argv[0] in ("-h", "--help", "help"):
+        print(__doc__.strip())
+        return 0
+    if argv[0] not in COMMANDS:
+        sys.exit(f"le: unknown command '{argv[0]}'. Commands: {', '.join(COMMANDS)}. See ./le --help")
+    (ROOT / "out").mkdir(exist_ok=True)
+    return COMMANDS[argv[0]](argv[1:])
+
+
+if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, signal.default_int_handler)  # `kill` ends a run like Ctrl-C
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)

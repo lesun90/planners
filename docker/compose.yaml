@@ -11,7 +11,7 @@ x-common: &common
     - ../out:/workspace/out
 
 services:
-  dev:
+  dev: &dev
     <<: *common
     build:
       context: ..
@@ -26,6 +26,16 @@ services:
       - bazel-cache:/home/dev/.cache
     working_dir: /workspace
     command: bash
+
+  # The background container that ./le works in. Bazel stays warm between runs,
+  # and the viewer gateway (scripts/le_gateway.py) serves each `./le run --viz`
+  # at http://localhost:9090/<run name>. Started by ./le; stop with ./le stop.
+  workspace:
+    <<: *dev
+    command: ["python3", "scripts/le_gateway.py", "--port", "9090"]
+    ports:
+      - "127.0.0.1:${LE_VIZ_PORT:-9090}:9090"
+    init: true    # reaps viewers whose run was killed
 
   demo:
     <<: *common

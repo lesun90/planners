@@ -1,7 +1,7 @@
 {
   "name": "le_planners",
   "dockerComposeFile": ["../docker/compose.yaml"],
-  "service": "dev",
+  "service": "workspace",
   "workspaceFolder": "/workspace",
   "remoteUser": "dev",
   "customizations": {

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Interactive shell in the dev container (sources mounted at /workspace).
+# A shell in the workspace container (the one ./le uses), sources at /workspace.
+# Same as ./le shell. Do not start a second dev container next to it: both would
+# use the same Bazel cache.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-export USER_UID="$(id -u)" USER_GID="$(id -g)"
-mkdir -p out
-docker compose -f docker/compose.yaml run --rm dev "$@"
+exec ./le shell "$@"

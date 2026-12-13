@@ -3,3 +3,5 @@ out/
 .git
 .cache
 compile_commands.json
+.codegraph
+legacy_planners

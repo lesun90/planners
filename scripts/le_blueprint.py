@@ -1,0 +1,70 @@
+"""The Rerun viewer layout for a planning run: the search beside the solution.
+
+    Search    the scene, the abstraction, the planner's tree and discrete paths,
+              and the solution path once found
+    Solution  the scene, the solution paths, and the robots (and objects) driving
+              along them while the solution plays
+    Result    the planner's summary
+
+Both panels follow the "frame" timeline: the tree grows in Search while the
+planner runs, then the robots drive in Solution. The entity paths are those of
+le_planners/viz/rerun_listener.hpp.
+
+Runs with the Python of the viewer's venv (it has rerun-sdk):
+    le_blueprint.py send ADDR APP_ID RECORDING_ID   the layout, to a viewer's SDK port
+                                                    (rerun --serve-web), for le_demo's recording
+    le_blueprint.py show ADDR RECORDING.rrd         the layout, then the recording
+
+(Not with the .rrd as an argument of rerun --serve-web: then rerun 0.22 refuses
+SDK connections, and given an .rbl too, it serves only the start of the .rrd.)
+"""
+
+import sys
+
+import rerun as rr
+import rerun.blueprint as rrb
+
+
+def blueprint() -> rrb.Blueprint:
+    scene = "+ /world/scene/**"
+    search = rrb.Spatial3DView(
+        name="Search", origin="/world",
+        contents=[scene, "+ /world/abstraction/**", "+ /world/planner/**", "+ /world/solution/**"])
+    solution = rrb.Spatial3DView(
+        name="Solution", origin="/world",
+        contents=[scene, "+ /world/solution/**", "+ /world/robots/**", "+ /world/objects/**"])
+    result = rrb.TextDocumentView(name="Result", origin="/metrics/summary")
+    return rrb.Blueprint(
+        rrb.Vertical(rrb.Horizontal(search, solution), result, row_shares=[6, 1]),
+        rrb.BlueprintPanel(state="collapsed"),
+        rrb.SelectionPanel(state="collapsed"),
+        rrb.TimePanel(state="expanded"),
+    )
+
+
+def send(addr: str, app_id: str, recording_id: str) -> None:
+    # The recording id is le_demo's (LE_RERUN_RECORDING_ID), so the viewer does
+    # not list a second, empty recording.
+    rec = rr.new_recording(app_id, recording_id=recording_id)
+    rr.connect_tcp(addr, recording=rec)
+    rr.send_blueprint(blueprint(), make_active=True, make_default=True, recording=rec)
+    rr.disconnect(recording=rec)
+
+
+def show(addr: str, rrd: str) -> None:
+    import rerun.dataframe as df
+    ids = df.load_recording(rrd)
+    rec = rr.new_recording(ids.application_id(), recording_id=ids.recording_id())
+    rr.connect_tcp(addr, recording=rec)
+    rr.send_blueprint(blueprint(), make_active=True, make_default=True, recording=rec)
+    rr.log_file_from_path(rrd, recording=rec)
+    rr.disconnect(recording=rec)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 5 and sys.argv[1] == "send":
+        send(*sys.argv[2:])
+    elif len(sys.argv) == 4 and sys.argv[1] == "show":
+        show(*sys.argv[2:])
+    else:
+        sys.exit(__doc__)

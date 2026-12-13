@@ -7,6 +7,9 @@
 #   build        dev + sources, bazel build --config=release
 #   runtime      slim image with the binaries, configs and data
 ARG UBUNTU=ubuntu:24.04
+# One version for the C++ SDK (rerun-sdk stage) and the viewer (dev stage):
+# a viewer reads only the data of its own version.
+ARG RERUN_VERSION=0.22.1
 
 # ---------------------------------------------------------------- base ----
 FROM ${UBUNTU} AS base
@@ -23,7 +26,7 @@ RUN curl -fsSL -o /usr/local/bin/bazel \
 
 # ----------------------------------------------------------- rerun-sdk ----
 FROM base AS rerun-sdk
-ARG RERUN_VERSION=0.22.1
+ARG RERUN_VERSION
 RUN curl -fsSL -o /tmp/rerun_cpp_sdk.zip \
         "https://github.com/rerun-io/rerun/releases/download/${RERUN_VERSION}/rerun_cpp_sdk.zip" \
     && unzip -q /tmp/rerun_cpp_sdk.zip -d /tmp \
@@ -52,6 +55,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 COPY --from=rerun-sdk /opt/rerun /opt/rerun
 COPY --from=fastdownward /opt/fast-downward /opt/fast-downward
+# The Rerun viewer, served to the browser by ./le run --viz (scripts/le_launch.py).
+ARG RERUN_VERSION
+RUN python3 -m venv /opt/rerun-viewer \
+    && /opt/rerun-viewer/bin/pip install --no-cache-dir "rerun-sdk==${RERUN_VERSION}" \
+    && ln -s /opt/rerun-viewer/bin/rerun /usr/local/bin/rerun
 # ubuntu:24.04 ships a user with UID 1000 ("ubuntu"): reuse or create.
 RUN if getent passwd ${USER_UID} >/dev/null; then \
         usermod -l ${USERNAME} -d /home/${USERNAME} -m "$(getent passwd ${USER_UID} | cut -d: -f1)"; \
@@ -59,9 +67,13 @@ RUN if getent passwd ${USER_UID} >/dev/null; then \
         groupadd -g ${USER_GID} ${USERNAME} 2>/dev/null || true; \
         useradd -m -u ${USER_UID} -g ${USER_GID} -s /bin/bash ${USERNAME}; \
     fi \
-    && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME}
+    && echo "${USERNAME} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/${USERNAME} \
+    # compose mounts the bazel-cache volume here; a missing dir makes it root-owned.
+    && install -d -o ${USER_UID} -g ${USER_GID} /home/${USERNAME}/.cache
 ENV LE_FAST_DOWNWARD=/opt/fast-downward/fast-downward.py
 USER ${USERNAME}
+# Rerun collects usage statistics by default; this is a local tool.
+RUN rerun analytics disable >/dev/null
 WORKDIR /workspace
 
 # --------------------------------------------------------------- build ----
