@@ -502,7 +502,9 @@ COMMANDS = {
     "list": lambda argv: le_demo("--list"),
     "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),
     "build": lambda argv: exec_in_workspace(["bazel", "build", "--config=release", *(argv or ["//..."])]),
-    "test": lambda argv: exec_in_workspace(["bazel", "test", "--config=release", *(argv or ["//..."])]),
+    # --test_output=errors: a failing test's log is in the container; print it.
+    "test": lambda argv: exec_in_workspace(["bazel", "test", "--config=release", "--test_output=errors",
+                                            *(argv or ["//..."])]),
     "shell": lambda argv: exec_in_workspace(["bash", *argv]),
     "setup": lambda argv: docker(["build", "workspace"]) or docker(["up", "-d", "--wait", "--force-recreate", "workspace"]),
     "stop": lambda argv: docker(["rm", "-sf", "workspace"]),

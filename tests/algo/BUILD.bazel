@@ -39,6 +39,7 @@ cc_library(
         "@googletest//:gtest",
     ],
 ) for name in [
+    "best_first_test",
     "centralized_planner_test",
     "connector_test",
     "coop_astar_test",
