@@ -49,7 +49,7 @@ DEFINE_bool(deterministic, false,
 DEFINE_string(viz, "none", "Visualisation: none | spawn | connect | save");
 DEFINE_string(viz_addr, "", "Rerun viewer address for --viz=connect (default: $LE_RERUN_ADDR)");
 DEFINE_string(viz_save, "", "Output .rrd file for --viz=save (default: out/<planner>.rrd)");
-DEFINE_int32(viz_tree_batch, 200, "Log tree edges every N vertices");
+DEFINE_int32(viz_tree_batch, 5000, "Log the new tree edges at the latest every N vertices (else once per iteration)");
 DEFINE_double(viz_step_seconds, 0.05,
               "After planning, play the solution to a live viewer at this many seconds per step (0: at once)");
 DEFINE_string(result, "", "Also write the run's result (le_planners.config.RunResult, text format) to this file (used by le_bench)");
@@ -301,8 +301,9 @@ namespace
             ctx.termination.max_seconds = FLAGS_time > 0 ? FLAGS_time
                                                          : (cfg.termination().has_max_seconds() ? cfg.termination().max_seconds() : 60);
         algo::TerminationReport stop;
-        ctx.termination.on_finish = [&stop](const algo::TerminationReport& r) { stop = r; };
+        ctx.termination.on_finish      = [&stop](const algo::TerminationReport& r) { stop = r; };
         ctx.termination.stop_requested = [] { return g_stop.load(); };
+        ctx.termination.on_tick        = [&ctx] { ctx.listeners.OnIteration(); };
 
 #ifdef LE_WITH_RERUN
         std::unique_ptr<viz::Visualizer> viz;

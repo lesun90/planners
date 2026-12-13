@@ -61,6 +61,8 @@ namespace le_planners
     public:
         virtual ~PlannerListener() = default;
         virtual void OnScene(const Scene&, const std::vector<Vehicle*>&) {}
+        /// A planner iteration starts (every planner: Termination::on_tick).
+        virtual void OnIteration() {}
         virtual void OnRoadmap(const algo::Roadmap&, const std::string& /*kind*/) {}
         /// A new tree edge for robot `robot` (single-robot: 0).
         virtual void OnTreeEdge(int /*robot*/, const Point2& /*from*/, const Point2& /*to*/) {}
@@ -78,6 +80,7 @@ namespace le_planners
         [[nodiscard]] bool Empty() const { return listeners_.empty(); }
 
         void OnScene(const Scene& s, const std::vector<Vehicle*>& v) override { for(auto* l : listeners_) l->OnScene(s, v); }
+        void OnIteration() override { for(auto* l : listeners_) l->OnIteration(); }
         void OnRoadmap(const algo::Roadmap& r, const std::string& k) override { for(auto* l : listeners_) l->OnRoadmap(r, k); }
         void OnTreeEdge(int r, const Point2& a, const Point2& b) override { for(auto* l : listeners_) l->OnTreeEdge(r, a, b); }
         void OnDiscretePaths(const algo::Roadmap& r, const algo::MultiAgentPaths& p) override { for(auto* l : listeners_) l->OnDiscretePaths(r, p); }

@@ -1,13 +1,14 @@
-"""The Rerun viewer layout for a planning run: the search beside the solution.
+"""The Rerun viewer layout for a planning run: one view, the log, the result.
 
-    Search    the scene, the abstraction, the planner's tree and discrete paths,
-              and the solution path once found
-    Solution  the scene, the solution paths, and the robots (and objects) driving
-              along them while the solution plays
-    Result    the planner's summary
+    World    the scene, the abstraction, the planner's tree, the solution path
+             and the robots, in 3-D. It shows all the data up to the time cursor,
+             so the tree is the tree at that time.
+    Log      the planner's glog messages (LOG(INFO), LOG(ERROR)), at their time
+    Result   the planner's summary
 
-Both panels follow the "frame" timeline: the tree grows in Search while the
-planner runs, then the robots drive in Solution. The entity paths are those of
+One timeline, "time": seconds since the run started. The tree grows while the
+planner runs, then the robots drive along the solution. Scrub or replay it to
+read each message with the tree as it was. The entity paths are those of
 le_planners/viz/rerun_listener.hpp.
 
 Runs with the Python of the viewer's venv (it has rerun-sdk):
@@ -26,16 +27,17 @@ import rerun.blueprint as rrb
 
 
 def blueprint() -> rrb.Blueprint:
-    scene = "+ /world/scene/**"
-    search = rrb.Spatial3DView(
-        name="Search", origin="/world",
-        contents=[scene, "+ /world/abstraction/**", "+ /world/planner/**", "+ /world/solution/**"])
-    solution = rrb.Spatial3DView(
-        name="Solution", origin="/world",
-        contents=[scene, "+ /world/solution/**", "+ /world/robots/**", "+ /world/objects/**"])
-    result = rrb.TextDocumentView(name="Result", origin="/metrics/summary")
+    # Everything up to the cursor: the tree accumulates. Robot poses are
+    # transforms, which the viewer always takes at the cursor, so the robots do
+    # not leave copies behind.
+    up_to_cursor = rrb.VisibleTimeRange("time", start=rrb.TimeRangeBoundary.infinite(),
+                                        end=rrb.TimeRangeBoundary.cursor_relative())
+    world = rrb.Spatial3DView(name="World", origin="/world", time_ranges=[up_to_cursor],
+                              background=[236, 238, 242], line_grid=rrb.archetypes.LineGrid3D(visible=False))
+    log = rrb.TextLogView(name="Log", origin="/log")
+    result = rrb.TextDocumentView(name="Result", origin="/result")
     return rrb.Blueprint(
-        rrb.Vertical(rrb.Horizontal(search, solution), result, row_shares=[6, 1]),
+        rrb.Vertical(world, rrb.Horizontal(log, result, column_shares=[3, 1]), row_shares=[3, 1]),
         rrb.BlueprintPanel(state="collapsed"),
         rrb.SelectionPanel(state="collapsed"),
         rrb.TimePanel(state="expanded"),

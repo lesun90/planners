@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <iostream>
 #include <map>
+#include <mutex>
 #include <numbers>
 #include <set>
 #include <sstream>
@@ -73,6 +74,9 @@ namespace le_planners::viz
         const rerun::Color kRoadmap{40, 90, 200};
         // Heights of the line overlays, so that they lie on the floor.
         constexpr float kRoadmapZ = 0.05f, kTreeZ = 0.1f, kPathZ = 0.15f;
+        // Widths of the thin overlays in screen points (a negative radius), so
+        // that they stay visible from far away.
+        constexpr float kTreeWidth = -0.75f, kRoadmapWidth = -0.75f, kRoadmapNode = -2.5f;
 
         rerun::Position3D P3(const double x, const double y, const double z)
         {
@@ -258,33 +262,99 @@ namespace le_planners::viz
             return std::filesystem::exists("/.dockerenv", ec);
         }
 
-        class RerunListener : public Visualizer
+        rerun::components::TextLogLevel Level(const google::LogSeverity s)
+        {
+            switch(s)
+            {
+            case google::GLOG_INFO:
+                return rerun::components::TextLogLevel::Info;
+            case google::GLOG_WARNING:
+                return rerun::components::TextLogLevel::Warning;
+            case google::GLOG_ERROR:
+                return rerun::components::TextLogLevel::Error;
+            default:
+                return rerun::components::TextLogLevel::Critical;
+            }
+        }
+
+        /// The same data to one or two sinks: the viewer, and a recording file.
+        class Streams
         {
         public:
-            RerunListener(const RerunOptions& opt, const std::string& app_id) : rec_(app_id, opt.recording_id), opt_(opt)
+            void Add(rerun::RecordingStream&& s) { streams_.push_back(std::move(s)); }
+
+            template <typename... Ts>
+            void Log(const std::string_view path, const Ts&... data) const
             {
-                rerun::Error err;
-                if(opt.mode == "spawn")
-                    err = rec_.spawn();
-                else if(opt.mode == "connect")
-                    err = rec_.connect_tcp(ResolveAddress(opt.address));
-                else if(opt.mode == "save")
-                {
-                    std::error_code ec;
-                    std::filesystem::create_directories(std::filesystem::path(opt.save_path).parent_path(), ec);
-                    err = rec_.save(opt.save_path);
-                }
-                if(err.is_err())
-                    throw ConfigError("rerun (" + opt.mode + "): " + err.description);
-                LOG(INFO) << "rerun: " << opt.mode << (opt.mode == "connect" ? " " + opt.address : "")
-                          << (opt.mode == "save" ? " " + opt.save_path : "");
+                for(const auto& s : streams_)
+                    s.log(path, data...);
+            }
+            template <typename... Ts>
+            void LogStatic(const std::string_view path, const Ts&... data) const
+            {
+                for(const auto& s : streams_)
+                    s.log_static(path, data...);
+            }
+            /// The time of the next Log calls, on the "time" timeline (seconds).
+            void SetTime(const double seconds) const
+            {
+                for(const auto& s : streams_)
+                    s.set_time_seconds("time", seconds);
+            }
+            void Flush() const
+            {
+                for(const auto& s : streams_)
+                    s.flush_blocking();
             }
 
-            ~RerunListener() override { FlushAll(); }
+        private:
+            std::vector<rerun::RecordingStream> streams_;
+        };
+
+        class RerunListener : public Visualizer, public google::LogSink
+        {
+        public:
+            RerunListener(const RerunOptions& opt, const std::string& app_id) : opt_(opt)
+            {
+                rerun::RecordingStream live(app_id, opt.recording_id);
+                Check(opt.mode == "spawn"     ? live.spawn()
+                      : opt.mode == "connect" ? live.connect_tcp(ResolveAddress(opt.address))
+                                              : Save(live, opt.save_path));
+                streams_.Add(std::move(live));
+                LOG(INFO) << "rerun: " << opt.mode << (opt.mode == "connect" ? " " + opt.address : "")
+                          << (opt.mode == "save" ? " " + opt.save_path : "");
+                const auto start = std::chrono::steady_clock::now();
+                clock_           = opt.clock ? opt.clock : [start]
+                {
+                    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                };
+                google::AddLogSink(this);
+            }
+
+            ~RerunListener() override
+            {
+                google::RemoveLogSink(this);
+                std::lock_guard lock(mutex_);
+                FlushEdges();
+            }
+
+            // ---- glog: every message goes to the Log panel, at its time.
+            void send(const google::LogSeverity severity, const char* /*full_filename*/, const char* base_filename,
+                      const int line, const google::LogMessageTime& /*time*/, const char* message,
+                      const std::size_t message_len) override
+            {
+                std::lock_guard lock(mutex_);
+                FlushEdges();  // the tree as it is when the message is written
+                streams_.SetTime(clock_());
+                streams_.Log("log", rerun::TextLog(std::string(base_filename) + ":" + std::to_string(line) + "  " +
+                                                   std::string(message, message_len))
+                                        .with_level(Level(severity)));
+            }
 
             void OnScene(const Scene& scene, const std::vector<Vehicle*>& vehicles) override
             {
-                rec_.log_static("world", rerun::ViewCoordinates::RIGHT_HAND_Z_UP);
+                std::lock_guard lock(mutex_);
+                streams_.LogStatic("world", rerun::ViewCoordinates::RIGHT_HAND_Z_UP);
                 // The floor reaches under the boundary walls, which lie outside the grid.
                 Mesh ground;
                 auto lo = scene.Min(), hi = scene.Max();
@@ -295,7 +365,7 @@ namespace le_planners::viz
                         hi = {std::max(hi[0], v[0]), std::max(hi[1], v[1])};
                     }
                 ground.Prism(geometry::Polygon::FromBox(lo[0], lo[1], hi[0], hi[1]).Vertices(), -kGroundDepth, 0, true);
-                rec_.log_static("world/scene/ground", ground.Build(kGround));
+                streams_.LogStatic("world/scene/ground", ground.Build(kGround));
 
                 Mesh obstacles, walls;
                 for(const auto& p : scene.obstacles)
@@ -303,9 +373,9 @@ namespace le_planners::viz
                 for(const auto& p : scene.walls)
                     walls.Prism(p.Vertices(), 0, kObstacleHeight, false);
                 if(!obstacles.Empty())
-                    rec_.log_static("world/scene/obstacles", obstacles.Build(kObstacle));
+                    streams_.LogStatic("world/scene/obstacles", obstacles.Build(kObstacle));
                 if(!walls.Empty())
-                    rec_.log_static("world/scene/walls", walls.Build(kObstacle));
+                    streams_.LogStatic("world/scene/walls", walls.Build(kObstacle));
 
                 Mesh                            goals;
                 std::vector<rerun::Position3D> at;
@@ -319,14 +389,16 @@ namespace le_planners::viz
                 }
                 if(!goals.Empty())
                 {
-                    rec_.log_static("world/scene/goals", goals.Build(kGoal));
-                    rec_.log_static("world/scene/goals/labels",
-                                    rerun::Points3D(at).with_labels(names).with_colors(kLabel).with_radii(0.05f).with_show_labels(true));
+                    streams_.LogStatic("world/scene/goals", goals.Build(kGoal));
+                    streams_.LogStatic("world/scene/goals/labels", rerun::Points3D(at)
+                                                                       .with_labels(names)
+                                                                       .with_colors(kLabel)
+                                                                       .with_radii(0.05f)
+                                                                       .with_show_labels(true));
                 }
 
-                // The robots at their starts: on both timelines, at time 0.
-                rec_.set_time_sequence("frame", 0);
-                rec_.set_time_sequence("step", 0);
+                // The robots at their starts, at time 0.
+                streams_.SetTime(0);
                 for(std::size_t r = 0; r < scene.starts.size(); ++r)
                 {
                     const auto& c = scene.starts[r];
@@ -337,11 +409,17 @@ namespace le_planners::viz
                         LogParts(static_cast<int>(r), vehicles[r]->VisualParts(s));
                     }
                 }
-                rec_.reset_time();
+            }
+
+            void OnIteration() override
+            {
+                std::lock_guard lock(mutex_);
+                FlushEdges();  // the last iteration's edges, before the next one starts
             }
 
             void OnRoadmap(const algo::Roadmap& rm, const std::string& kind) override
             {
+                std::lock_guard                             lock(mutex_);
                 std::vector<std::vector<rerun::Position3D>> edges;
                 std::vector<rerun::Position3D>              nodes;
                 for(int i = 0; i < rm.NumRegions(); ++i)
@@ -355,21 +433,24 @@ namespace le_planners::viz
                             edges.push_back({P3(r.center[0], r.center[1], kRoadmapZ), P3(c[0], c[1], kRoadmapZ)});
                         }
                 }
-                rec_.log_static("world/abstraction/edges", rerun::LineStrips3D(edges).with_colors(kRoadmap).with_radii(0.04f));
-                rec_.log_static("world/abstraction/nodes", rerun::Points3D(nodes).with_colors(kRoadmap).with_radii(0.15f));
-                rec_.log_static("world/abstraction", rerun::TextDocument(kind + " roadmap: " + std::to_string(rm.NumRegions()) + " regions"));
+                streams_.LogStatic("world/abstraction/edges", rerun::LineStrips3D(edges).with_colors(kRoadmap).with_radii(kRoadmapWidth));
+                streams_.LogStatic("world/abstraction/nodes", rerun::Points3D(nodes).with_colors(kRoadmap).with_radii(kRoadmapNode));
+                streams_.LogStatic("world/abstraction",
+                                   rerun::TextDocument(kind + " roadmap: " + std::to_string(rm.NumRegions()) + " regions"));
             }
 
             void OnTreeEdge(const int robot, const Point2& a, const Point2& b) override
             {
-                auto& buf = edges_[robot];
+                std::lock_guard lock(mutex_);
+                auto&           buf = edges_[robot];
                 buf.push_back({P3(a[0], a[1], kTreeZ), P3(b[0], b[1], kTreeZ)});
                 if(static_cast<int>(buf.size()) >= opt_.tree_batch)
-                    Flush(robot);
+                    FlushEdges();
             }
 
             void OnDiscretePaths(const algo::Roadmap& rm, const algo::MultiAgentPaths& paths) override
             {
+                std::lock_guard lock(mutex_);
                 for(std::size_t r = 0; r < paths.size(); ++r)
                 {
                     std::vector<rerun::Position3D> strip;
@@ -378,22 +459,22 @@ namespace le_planners::viz
                         const auto& c = rm.regions[static_cast<std::size_t>(region)].center;
                         strip.push_back(P3(c[0], c[1], kPathZ));
                     }
-                    rec_.log_static("world/planner/discrete/robot_" + std::to_string(r),
-                                    OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.1f));
+                    streams_.LogStatic("world/planner/discrete/robot_" + std::to_string(r),
+                                       OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.1f));
                 }
             }
 
             void OnFinish(const PlannerResult& res, const std::vector<Vehicle*>& vehicles) override
             {
-                FlushAll();
-                rec_.reset_time();
+                std::lock_guard lock(mutex_);
+                FlushEdges();
                 std::ostringstream summary;
-                summary << res.planner << ": " << ToString(res.status) << " in " << res.seconds << " s\n";
+                summary << res.planner << ": " << le_planners::ToString(res.status) << " in " << res.seconds << " s\n";
                 for(const auto& [k, v] : res.metrics.values)
                     summary << k << " = " << v << "\n";
-                rec_.log_static("metrics/summary", rerun::TextDocument(summary.str()));
+                streams_.LogStatic("result", rerun::TextDocument(summary.str()));
 
-                // Static path of every robot; PlaySolution animates them.
+                // Static path of every robot; PlaySolution drives the robots along them.
                 std::size_t steps = 0;
                 for(std::size_t r = 0; r < res.solution.robots.size(); ++r)
                 {
@@ -401,13 +482,14 @@ namespace le_planners::viz
                     std::vector<rerun::Position3D> strip;
                     for(const auto& c : t.cfgs)
                         strip.push_back(P3(c[0], c[1], kPathZ));
-                    rec_.log_static("world/solution/robot_" + std::to_string(r) + "/path",
-                                    OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.15f));
+                    streams_.LogStatic("world/solution/robot_" + std::to_string(r) + "/path",
+                                       OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.15f));
                     steps = std::max(steps, t.cfgs.size());
                 }
                 result_   = res;
                 vehicles_ = vehicles;
                 steps_    = steps;
+                end_      = clock_();
             }
 
             void PlaySolution(const std::function<bool()>& stop) override
@@ -417,6 +499,9 @@ namespace le_planners::viz
                 const bool live   = opt_.mode != "save" && opt_.step_seconds > 0;
                 const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
                     std::chrono::duration<double>(opt_.step_seconds));
+                // On the timeline, the solution plays after the planning, one step
+                // every step_seconds (0.05 s when it is logged at once).
+                const double dt = opt_.step_seconds > 0 ? opt_.step_seconds : 0.05;
                 if(live)
                     std::cout << "\nplaying the solution (" << steps_ << " steps, "
                               << static_cast<int>(static_cast<double>(steps_) * opt_.step_seconds) << " s)"
@@ -426,9 +511,11 @@ namespace le_planners::viz
                 bool skipped = false;
                 for(std::size_t i = 0; i < steps_; ++i)
                 {
-                    rec_.set_time_sequence("frame", batch_ + static_cast<int64_t>(i));
-                    rec_.set_time_sequence("step", static_cast<int64_t>(i));
-                    LogStep(i);
+                    {
+                        std::lock_guard lock(mutex_);
+                        streams_.SetTime(end_ + static_cast<double>(i) * dt);
+                        LogStep(i);
+                    }
                     if(live && !skipped)
                     {
                         if(stop())
@@ -437,11 +524,22 @@ namespace le_planners::viz
                             std::this_thread::sleep_until(next += period);
                     }
                 }
-                rec_.reset_time();
-                rec_.flush_blocking();
+                streams_.Flush();
             }
 
         private:
+            static rerun::Error Save(rerun::RecordingStream& s, const std::string& path)
+            {
+                std::error_code ec;
+                std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
+                return s.save(path);
+            }
+            void Check(const rerun::Error& err) const
+            {
+                if(err.is_err())
+                    throw ConfigError("rerun (" + opt_.mode + "): " + err.description);
+            }
+
             /// Poses of every robot and object at solution step `i`.
             void LogStep(const std::size_t i)
             {
@@ -475,9 +573,9 @@ namespace le_planners::viz
                         Mesh m;
                         for(const auto& p : track.shape)
                             m.Prism(p.Vertices(), 0, 1.0, true);
-                        rec_.log_static(path, m.Build(kObject));
+                        streams_.LogStatic(path, m.Build(kObject));
                     }
-                    rec_.log(path, Pose(c[0], c[1], 0, c[2]));
+                    streams_.Log(path, Pose(c[0], c[1], 0, c[2]));
                 }
             }
 
@@ -497,23 +595,23 @@ namespace le_planners::viz
                             m.Wheel(p.length / 2, p.width);
                         else
                             m.Box(p.length, p.width, p.height);
-                        rec_.log_static(path, m.Build(p.shape == VisualPart::Shape::kWheel ? kWheel : kBody));
+                        streams_.LogStatic(path, m.Build(p.shape == VisualPart::Shape::kWheel ? kWheel : kBody));
                         if(i == 0)  // the first part carries the heading arrow and the robot's number
                         {
                             const float top = static_cast<float>(p.height / 2);
-                            rec_.log_static(path + "/heading",
-                                            rerun::Arrows3D::from_vectors({{static_cast<float>(p.length / 2), 0, 0}})
-                                                .with_origins({{0, 0, top + 0.05f}})
-                                                .with_colors(kHeading)
-                                                .with_radii(0.08f));
-                            rec_.log_static(path + "/label", rerun::Points3D({{0, 0, top + 0.6f}})
-                                                                 .with_labels({std::to_string(r)})
-                                                                 .with_colors(Palette(r))
-                                                                 .with_radii(0.05f)
-                                                                 .with_show_labels(true));
+                            streams_.LogStatic(path + "/heading",
+                                               rerun::Arrows3D::from_vectors({{static_cast<float>(p.length / 2), 0, 0}})
+                                                   .with_origins({{0, 0, top + 0.05f}})
+                                                   .with_colors(kHeading)
+                                                   .with_radii(0.08f));
+                            streams_.LogStatic(path + "/label", rerun::Points3D({{0, 0, top + 0.6f}})
+                                                                    .with_labels({std::to_string(r)})
+                                                                    .with_colors(Palette(r))
+                                                                    .with_radii(0.05f)
+                                                                    .with_show_labels(true));
                         }
                     }
-                    rec_.log(path, Pose(p.x, p.y, p.z, p.yaw));
+                    streams_.Log(path, Pose(p.x, p.y, p.z, p.yaw));
                 }
             }
 
@@ -527,31 +625,37 @@ namespace le_planners::viz
                 LogParts(r, BoxesOnWheels(shape, c[2]));
             }
 
-            void Flush(const int robot)
+            /// Logs the tree edges added since the last call, one row per robot, at
+            /// the current time. The viewer shows every row up to the time cursor,
+            /// so the tree grows as the timeline plays. Holds mutex_.
+            void FlushEdges()
             {
-                auto& buf = edges_[robot];
-                if(buf.empty())
-                    return;
-                rec_.set_time_sequence("frame", batch_);
-                rec_.log("world/planner/tree/robot_" + std::to_string(robot) + "/batch_" + std::to_string(batch_),
-                         rerun::LineStrips3D(buf).with_colors(Palette(robot)).with_radii(0.03f));
-                ++batch_;
-                buf.clear();
-            }
-            void FlushAll()
-            {
-                for(auto& [r, buf] : edges_)
-                    Flush(r);
+                bool timed = false;
+                for(auto& [robot, buf] : edges_)
+                {
+                    if(buf.empty())
+                        continue;
+                    if(!timed)
+                    {
+                        streams_.SetTime(clock_());
+                        timed = true;
+                    }
+                    streams_.Log("world/planner/tree/robot_" + std::to_string(robot),
+                                 rerun::LineStrips3D(buf).with_colors(Palette(robot)).with_radii(kTreeWidth));
+                    buf.clear();
+                }
             }
 
-            rerun::RecordingStream                                       rec_;
             RerunOptions                                                 opt_;
+            Streams                                                      streams_;
+            std::function<double()>                                      clock_;
+            std::recursive_mutex                                         mutex_;  // the planner and glog (a LOG inside a locked call re-enters)
             std::map<int, std::vector<std::vector<rerun::Position3D>>>   edges_;
             std::set<std::string>                                        logged_;  // entities whose mesh is logged
             PlannerResult                                                result_;  // what PlaySolution plays
             std::vector<Vehicle*>                                        vehicles_;
             std::size_t                                                  steps_ = 0;
-            int64_t                                                      batch_ = 0;
+            double                                                       end_   = 0;  // when planning ended
         };
     }
 

@@ -60,8 +60,11 @@ Examples:
 
 With --viz, the robots drive along the solution once planning ends (Ctrl-C
 skips to the end). The first Ctrl-C during planning stops the planner and keeps
-the page; once all is shown, Ctrl-C closes the page. Exit code: 0 solved, 2 not
-solved, 1 error.
+the page; once all is shown, Ctrl-C closes the page.
+
+The planners' LOG(INFO) and LOG(ERROR) messages show in the terminal and, with
+--viz, in the page's Log panel at their time. --no-log turns LOG(INFO) off.
+Exit code: 0 solved, 2 not solved, 1 error.
 """
 
 
@@ -193,6 +196,7 @@ def run_parser():
     out.add_argument("--viz", choices=["none", "web", "save"], default="none",
                      help="web (or --viz alone): a live page at http://localhost:%s/<name>/; "
                           "save: record out/<name>.rrd" % PORT)
+    out.add_argument("--no-log", action="store_true", help="no LOG(INFO) messages (LOG(ERROR) still shows)")
     out.add_argument("--step-seconds", type=float, metavar="S",
                      help="with --viz web: after planning, the robots drive the solution at S seconds per step "
                           "(default 0.05, the car's time step; 0: show the end at once)")
@@ -217,6 +221,8 @@ def le_demo_args(a, config: str):
         d.append("--print_config")
     if a.step_seconds is not None:
         d.append(f"--viz_step_seconds={a.step_seconds}")
+    if a.no_log:
+        d.append("--minloglevel=1")
     # Components first, so that changes to their fields apply to the new one.
     d += [f"{k}.{getattr(a, k)}={{}}" for k in ("search", "abstraction", "robot") if getattr(a, k)]
     if a.robots is not None:

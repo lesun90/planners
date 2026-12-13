@@ -5,10 +5,9 @@
   le_launch.py view --name N FILE.rrd
 
 With --viz web, it starts a Rerun viewer server for this run alone, registers
-it with the gateway (scripts/le_gateway.py), lays it out as the search beside the
-solution (scripts/le_blueprint.py), runs le_demo streaming to it, and keeps the
-link open after planning until Ctrl-C. A Ctrl-C during planning stops the
-planner, one during the solution playback skips to its end (the page stays);
+it with the gateway (scripts/le_gateway.py), lays it out (scripts/le_blueprint.py),
+runs le_demo streaming to it, and keeps the link open after planning until
+Ctrl-C. A Ctrl-C during planning stops the planner, one during the solution playback skips to its end (the page stays);
 once le_demo is done, Ctrl-C quits. Whatever ends this process removes the
 link and stops the viewer.
 

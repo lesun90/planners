@@ -3,23 +3,26 @@
 // figures: a floor, obstacles extruded 2 high, cars as a body on four wheels
 // (Vehicle::VisualParts), goals as black discs labelled G<i>. z is up.
 //
+// One timeline, "time": seconds since the run started (without the time it was
+// paused). The tree grows on it while the planner runs; then the solution plays.
+// Every glog message (LOG(INFO), LOG(ERROR), ...) goes to "log" at its time, so
+// a replay of the planning shows each message with the tree as it was then.
+//
 // Entity paths:
-//   world/scene/ground, obstacles, walls, goals (+ goals/labels)                       (static)
-//   world/abstraction/edges, world/abstraction/nodes                                    (static)
-//   world/planner/tree/robot_<r>/batch_<k>        on timeline "frame"
-//   world/planner/discrete/robot_<r>                                                   (static)
-//   world/solution/robot_<r>/path                                                      (static)
-//   world/robots/robot_<r>/<part>   mesh (static) and pose: at the start at 0, then
-//                                   while the solution plays (PlaySolution)
+//   world/scene/ground, obstacles, walls, goals (+ goals/labels)       (static)
+//   world/abstraction/edges, world/abstraction/nodes                    (static)
+//   world/planner/tree/robot_<r>    one row of new edges per iteration: the view
+//                                   shows every row up to the time cursor
+//   world/planner/discrete/robot_<r>                                    (static)
+//   world/solution/robot_<r>/path                                       (static)
+//   world/robots/robot_<r>/<part>   mesh (static) and pose: at the start at 0,
+//                                   then while the solution plays (PlaySolution)
 //   world/objects/<name>            mesh (static) and pose while the solution plays
-//   metrics/summary                                                                    (static)
+//   log                             the glog messages (TextLog)
+//   result                          the planner's summary                (static)
 //
-// ./le lays the viewer out as two 3-D panels (scripts/le_blueprint.py): Search
-// (scene, abstraction, planner, solution path) and Solution (scene, solution
-// path, robots, objects).
-//
-// Timelines: "frame" is the whole run, the tree batches while planning and then
-// one frame per solution step; "step" is the solution step alone.
+// ./le lays the viewer out as one 3-D view of world/, the log and the result
+// (scripts/le_blueprint.py).
 
 #include "le_planners/planning/planner.hpp"
 
@@ -31,13 +34,14 @@ namespace le_planners::viz
 {
     struct RerunOptions
     {
-        std::string mode       = "none";  // none | spawn | connect | save
-        std::string address;              // connect (default: $LE_RERUN_ADDR or 127.0.0.1:9876)
-        std::string save_path  = "out/le_planners.rrd";
-        int         tree_batch = 200;     // edges per logged batch
-        double      step_seconds = 0.05;  // pause per solution step when playing to a live viewer
-        std::string recording_id;         // default: $LE_RERUN_RECORDING_ID, else a new one
-        std::string page;                 // the viewer's web page, shown while playing ($LE_VIZ_PAGE)
+        std::string             mode = "none";                    // none | spawn | connect | save
+        std::string             address;                          // connect (default: $LE_RERUN_ADDR or 127.0.0.1:9876)
+        std::string             save_path = "out/le_planners.rrd";  // save
+        int                     tree_batch   = 5000;              // log new tree edges at the latest after this many
+        double                  step_seconds = 0.05;              // pause per solution step when playing to a live viewer
+        std::function<double()> clock;                            // seconds since the run started (default: since creation)
+        std::string             recording_id;                     // default: $LE_RERUN_RECORDING_ID, else a new one
+        std::string             page;                             // the viewer's web page, shown while playing ($LE_VIZ_PAGE)
     };
 
     /// A PlannerListener that can also play the solution back.

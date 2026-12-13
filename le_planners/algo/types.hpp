@@ -102,6 +102,9 @@ namespace le_planners::algo
         std::function<bool()> stop_requested;
         /// Optional: called once when the run's clock ends.
         std::function<void(const TerminationReport&)> on_finish;
+        /// Optional: called at the start of every iteration, before the limits are
+        /// checked (e.g. to number the iterations in a viewer, or to pause a run).
+        std::function<void()> on_tick;
     };
 
     /// Tracks elapsed time and iterations against a Termination.
@@ -128,6 +131,8 @@ namespace le_planners::algo
         [[nodiscard]] bool Tick()
         {
             ++iterations_;
+            if(t_.on_tick)
+                t_.on_tick();
             return Done();
         }
         /// The iteration limit is checked first, so a run that reaches it is
