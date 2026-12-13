@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Viewer gateway: one web address for every `./le run --viz`.
+"""Viewer gateway: one web address for every `./le run --viz`, and the scene editor.
 
   http://localhost:9090/                  the open runs and the saved runs (out/runs/)
   http://localhost:9090/<name>/           run <name>: a control bar over its Rerun viewer
   http://localhost:9090/<name>/viewer/    the Rerun web viewer alone
   http://localhost:9090/<name>/control    GET: the planner's state; POST ?cmd=pause|step&n=N|continue|stop
+  http://localhost:9090/edit/             the scene editor (scripts/le_editor.html)
 
 Each run starts its own Rerun viewer server (`rerun --serve-web`, inside this
 container, on free ports) and registers it with a file in RUNS (see
@@ -13,7 +14,8 @@ page and /<name>/ws to its data stream, and /<name>/control to le_demo's control
 socket. A run whose launcher has exited is dropped and its viewer stopped, so a
 link lives exactly as long as its run's command.
 
-The Open buttons (a saved run) start le_launch.py here. Nobody holds Ctrl-C for those: such a run ends when no browser has had its
+The Open buttons (a saved run) and the editor's Run button start le_launch.py
+here. Nobody holds Ctrl-C for those: such a run ends when no browser has had its
 page open for IDLE seconds.
 
 Standard library only. Runs in the `workspace` service (docker/compose.yaml),
@@ -37,6 +39,7 @@ RUNS = Path(os.environ.get("LE_VIZ_RUNS", "/tmp/le_viz/runs"))
 LOGS = RUNS.parent / "logs"
 SAVED = Path("out/runs")
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+EDITOR = Path(__file__).with_name("le_editor.html")
 IDLE = 600  # seconds without a browser before a run started here is stopped
 
 SPAWNED = {}  # token -> subprocess.Popen: the runs this gateway started
@@ -173,7 +176,8 @@ def page(title: str, body: str, refresh: bool = False) -> bytes:
 
 def index_page() -> bytes:
     runs = sorted(live_runs().values(), key=lambda r: r["started"])
-    body = '<h1>le_planners</h1><h2>Open runs</h2>'
+    body = ('<h1>le_planners</h1><p><a href="/edit/">Scene editor</a> &middot; draw a scene, then run a planner '
+            'on it.</p><h2>Open runs</h2>')
     if not runs:
         body += ('<p class="muted">No run is open. Start one with <code>./le run configs/coop.conf --viz</code>, '
                  'or open a saved run below.</p>')
@@ -306,6 +310,160 @@ def gone_page(name: str) -> bytes:
                       '<p><a href="/">Open runs</a></p>', refresh=True)
 
 
+# ---------------------------------------------------------------- editor ----
+# The scene editor's files: multi-robot scenes (data/multi_robot*/), in the
+# format of le_planners/io/loaders.cpp (LoadMultiRobotScene).
+
+def first_word(path: Path) -> str:
+    try:
+        with path.open() as f:
+            return f.read(64).split(maxsplit=1)[0]
+    except (OSError, IndexError, UnicodeDecodeError):
+        return ""
+
+
+def scene_files() -> dict:
+    """The multi-robot scene files and query files, and the planners."""
+    scenes, queries = [], []
+    for f in sorted(Path("data").glob("multi_robot*/**/*.txt")):
+        word = first_word(f)
+        if word == "Grid2":
+            scenes.append(str(f))
+        elif word == "Robots":
+            queries.append(str(f))
+    proto = Path("le_planners/proto/run_config.proto").read_text()
+    oneof = proto[proto.index("oneof planner"):]
+    planners = re.findall(r"^\s+\w+Config (\w+) = \d+;", oneof[:oneof.index("}")], re.M)
+    return {"scenes": scenes, "queries": queries, "planners": planners}
+
+
+def read_scene(scene: str, query: str) -> dict:
+    """A scene and query file as the editor's JSON."""
+    t = Path(scene).read_text().split()
+    i = 0
+
+    def take(n=1):
+        nonlocal i
+        v = t[i:i + n]
+        i += n
+        return v
+    _, *grid = take(7)
+    view = {}
+    take()  # SceneView
+    for _ in range(4):
+        key, *xyz = take(4)
+        view[key] = [float(v) for v in xyz]
+    take(4)  # GroundFile none ObstaclesFile none
+    _, n = take(2)
+    obstacles = []
+    for _ in range(int(n)):
+        k = int(take()[0])
+        xy = [float(v) for v in take(2 * k)]
+        obstacles.append([[xy[j], xy[j + 1]] for j in range(0, 2 * k, 2)])
+        take(int(take()[0]))  # heights
+    robots = []
+    if query:
+        q = Path(query).read_text().split()
+        nr = int(q[1])
+        body = q[2:]
+        if len(body) > 3 * nr and body[3 * nr] == "Goals":
+            starts, goals = body[:3 * nr], body[3 * nr + 2:]
+            for r in range(nr):
+                robots.append({"start": [float(v) for v in starts[3 * r:3 * r + 3]],
+                               "goal": [float(v) for v in goals[3 * r:3 * r + 3]]})
+        else:
+            for r in range(nr):
+                v = [float(x) for x in body[6 * r:6 * r + 6]]
+                robots.append({"start": v[:3], "goal": v[3:]})
+    return {"bounds": [float(v) for v in grid[:4]], "cells": [int(grid[4]), int(grid[5])], "view": view,
+            "obstacles": obstacles, "robots": robots}
+
+
+def f6(v: float) -> str:
+    return f"{v:.6f}"
+
+
+def write_scene(name: str, scene: dict, overwrite: bool) -> dict:
+    """Writes data/multi_robot/NAME/NAME.txt, NAMEquery0.txt and configs/scenarios/NAME.conf."""
+    if not NAME.match(name):
+        return {"error": "use letters, digits, _ . and - in the name"}
+    folder = Path("data/multi_robot") / name
+    files = [folder / f"{name}.txt", folder / f"{name}query0.txt", Path("configs/scenarios") / f"{name}.conf"]
+    if not overwrite and any(f.exists() for f in files):
+        return {"exists": [str(f) for f in files if f.exists()]}
+    b = [float(v) for v in scene["bounds"]]
+    cells = scene.get("cells") or [128, 128]
+    view = scene.get("view") or {}
+    eye = view.get("eye") or [(b[0] + b[2]) / 2, b[1] - 0.9 * (b[3] - b[1]), 1.8 * (b[2] - b[0])]
+    lines = [f"Grid2 {' '.join(f6(v) for v in b)} {int(cells[0])} {int(cells[1])}", "SceneView",
+             "eye " + " ".join(f6(v) for v in eye),
+             "center " + " ".join(f6(v) for v in view.get("center") or [(b[0] + b[2]) / 2, (b[1] + b[3]) / 2, 0]),
+             "right " + " ".join(f6(v) for v in view.get("right") or [1, 0, 0]),
+             "forward " + " ".join(f6(v) for v in view.get("forward") or [0, 0.358368, -0.93358]),
+             "", "GroundFile none", "ObstaclesFile none", f"Obstacles {len(scene['obstacles'])}"]
+    for poly in scene["obstacles"]:
+        lines += [str(len(poly)), " ".join(f"{f6(x)} {f6(y)}" for x, y in poly), "0"]
+    query = [f"Robots {len(scene['robots'])}"]
+    query += [" ".join(f6(v) for v in r["start"]) for r in scene["robots"]]
+    query += [f"Goals {len(scene['robots'])}"]
+    query += [" ".join(f6(v) for v in r["goal"]) for r in scene["robots"]]
+    conf = f"""# proto-file: le_planners/proto/run_config.proto
+# proto-message: le_planners.config.RunConfig
+# A scene, made with the scene editor (http://localhost:9090/edit/). Run any
+# planner on it, e.g.
+#   ./le run coop configs/scenarios/{name}.conf --viz
+
+name: "{name}"
+termination {{ max_seconds: 120 }}
+
+scene {{
+  multi_robot {{
+    scene_file: "{files[0]}"
+    query_file: "{files[1]}"
+  }}
+}}
+"""
+    folder.mkdir(parents=True, exist_ok=True)
+    files[0].write_text("\n".join(lines) + "\n")
+    files[1].write_text("\n".join(query) + "\n")
+    files[2].write_text(conf)
+    return {"saved": [str(f) for f in files], "conf": str(files[2])}
+
+
+async def editor(writer, method: str, path: str, query: dict, body: bytes):
+    def arg(k, default=""):
+        return query.get(k, [default])[0]
+    try:
+        if path in ("/edit", "/edit/"):
+            return await respond(writer, "200 OK", EDITOR.read_bytes())
+        if path == "/edit/api/files":
+            out = scene_files()
+        elif path == "/edit/api/scene":
+            scene, q = arg("scene"), arg("query")
+            if not scene.startswith("data/") or ".." in scene or (q and (not q.startswith("data/") or ".." in q)):
+                return await respond(writer, "400 Bad Request", b'{"error": "not a scene in data/"}', "application/json")
+            out = read_scene(scene, q)
+        elif path == "/edit/api/save" and method == "POST":
+            req = json.loads(body)
+            out = write_scene(req["name"], req["scene"], bool(req.get("overwrite")))
+        elif path == "/edit/api/run" and method == "POST":
+            req = json.loads(body)
+            conf, planner = req["conf"], req["planner"]
+            if not (conf.startswith("configs/") and ".." not in conf and Path(conf).is_file()
+                    and planner in scene_files()["planners"]):
+                out = {"error": "save the scene first, and pick a planner"}
+            else:
+                name = f"{planner}_{Path(conf).stem}"
+                out = {"token": spawn(["run", "--name", name, "--viz", "web",
+                                       "--title", f"./le run {planner} {conf} --viz  (scene editor)", "--",
+                                       f"--config={conf}", f"--planner={planner}"])}
+        else:
+            return await respond(writer, "404 Not Found", b'{"error": "no such page"}', "application/json")
+    except (OSError, ValueError, KeyError, IndexError) as e:
+        out = {"error": f"{type(e).__name__}: {e}"}
+    await respond(writer, "200 OK", json.dumps(out).encode(), "application/json")
+
+
 # ------------------------------------------------------------------ http ----
 
 async def respond(writer, status: str, body: bytes, ctype="text/html; charset=utf-8", extra=()):
@@ -385,6 +543,11 @@ async def proxy_websocket(reader, writer, port: int, head_lines: list, name: str
         LAST_SEEN[name] = time.time()
 
 
+async def read_body(reader, lines: list) -> bytes:
+    length = next((int(l.split(":", 1)[1]) for l in lines[1:] if l.lower().startswith("content-length:")), 0)
+    return await reader.readexactly(min(length, 10_000_000)) if length else b""
+
+
 async def handle(reader, writer):
     try:
         head = await reader.readuntil(b"\r\n\r\n")
@@ -408,6 +571,8 @@ async def handle(reader, writer):
         if path == "/api/spawn":
             out = spawn_state(query.get("token", [""])[0])
             return await respond(writer, "200 OK", json.dumps(out).encode(), "application/json")
+        if path == "/edit" or path.startswith("/edit/"):
+            return await editor(writer, method, path, query, await read_body(reader, lines))
         name, _, rest = path.lstrip("/").partition("/")
         run = live_runs().get(name) if NAME.match(name) else None
         if run is None:

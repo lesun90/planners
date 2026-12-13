@@ -16,8 +16,8 @@ planner, one during the solution playback skips to its end (the page stays);
 once le_demo is done, Ctrl-C quits. Whatever ends this process removes the
 link and stops the viewer.
 
-The host side is ./le (and the gateway, for its Open buttons); you do not call
-this directly.
+The host side is ./le (and the gateway, for its Run and Open buttons); you do
+not call this directly.
 """
 
 import argparse

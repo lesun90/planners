@@ -1,0 +1,492 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>le_planners scene editor</title>
+<!--
+  The scene editor, served by scripts/le_gateway.py at http://localhost:9090/edit/.
+  It edits multi-robot scenes: the bounds, the obstacles (polygons), and each
+  robot's start (x, y, heading) and goal (x, y, radius). Save writes
+  data/multi_robot/NAME/NAME.txt, NAMEquery0.txt and configs/scenarios/NAME.conf;
+  Run starts a planner on the saved scene and opens its viewer.
+  No outside library: plain JavaScript and a canvas. y points up, as in the planners.
+-->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font: 13px/1.4 system-ui, sans-serif; color: #1d1d1f; background: #f4f5f7; }
+  #app { display: grid; grid-template-columns: 1fr 380px; height: 100%; }
+  #left { display: flex; flex-direction: column; min-width: 0; }
+  #tools { display: flex; gap: 4px; align-items: center; padding: 6px 8px; border-bottom: 1px solid #dcdfe4; background: #fff; flex-wrap: wrap; }
+  #tools button.on { background: #0b63ce; color: #fff; border-color: #0b63ce; }
+  #canvas-wrap { flex: 1; position: relative; min-height: 0; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+  #status { padding: 4px 10px; border-top: 1px solid #dcdfe4; background: #fff; color: #555; display: flex; gap: 16px; }
+  #panel { overflow-y: auto; padding: 10px 12px; border-left: 1px solid #dcdfe4; background: #fff; }
+  h2 { font-size: 13px; margin: 14px 0 6px; text-transform: uppercase; letter-spacing: .04em; color: #6e6e73; }
+  h2:first-child { margin-top: 0; }
+  button { font: inherit; padding: 3px 9px; border: 1px solid #c7cbd1; background: #fff; border-radius: 4px; cursor: pointer; }
+  button:hover { background: #eef1f5; } button.primary { background: #0b63ce; color: #fff; border-color: #0b63ce; }
+  select, input { font: inherit; padding: 2px 4px; border: 1px solid #c7cbd1; border-radius: 3px; }
+  select { max-width: 100%; }
+  .row { display: flex; gap: 6px; align-items: center; margin: 4px 0; flex-wrap: wrap; }
+  .row label { color: #555; }
+  table { border-collapse: collapse; width: 100%; }
+  td, th { padding: 1px 2px; text-align: left; font-weight: normal; }
+  th { color: #6e6e73; font-size: 11px; }
+  td input { width: 48px; }
+  .num input { width: 58px; }
+  .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 3px; }
+  #problems li { color: #b3261e; } #problems { padding-left: 18px; margin: 4px 0; }
+  .muted { color: #6e6e73; } code { background: #f2f2f4; padding: 0 3px; border-radius: 3px; }
+  #runmsg pre { white-space: pre-wrap; max-height: 160px; overflow: auto; background: #f7f7f9; padding: 4px; font-size: 11px; }
+  .sep { width: 1px; height: 20px; background: #dcdfe4; margin: 0 4px; }
+  kbd { font-size: 10px; color: #888; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="left">
+    <div id="tools">
+      <button data-tool="select" title="Select and drag (V)">Select <kbd>V</kbd></button>
+      <button data-tool="rect" title="Drag to draw a rectangle (R)">Rectangle <kbd>R</kbd></button>
+      <button data-tool="poly" title="Click the corners; double-click or Enter to close (P)">Polygon <kbd>P</kbd></button>
+      <button data-tool="robot" title="Click the start, then the goal (B)">Robot <kbd>B</kbd></button>
+      <span class="sep"></span>
+      <button id="del" title="Delete the selection (Del)">Delete</button>
+      <button id="undo" title="Undo (Ctrl-Z)">Undo</button>
+      <button id="fit" title="Show the whole scene (F)">Fit</button>
+      <span class="sep"></span>
+      <label><input type="checkbox" id="snap" checked> snap</label>
+      <input id="snapstep" type="number" value="0.5" step="0.1" min="0.05" style="width:52px">
+    </div>
+    <div id="canvas-wrap"><canvas id="c"></canvas></div>
+    <div id="status"><span id="pos">x, y</span><span id="hint"></span></div>
+  </div>
+  <div id="panel">
+    <h2>Open</h2>
+    <div class="row"><label>Scene</label><select id="scenefile"></select></div>
+    <div class="row"><label>Query</label><select id="queryfile"></select></div>
+    <div class="row"><button id="open">Open</button><button id="new">New empty scene</button></div>
+
+    <h2>Bounds</h2>
+    <div class="row num">
+      <label>x</label><input id="minx" type="number" step="1"><input id="maxx" type="number" step="1">
+      <label>y</label><input id="miny" type="number" step="1"><input id="maxy" type="number" step="1">
+    </div>
+
+    <h2>Robots</h2>
+    <table id="robots"></table>
+    <p class="muted" id="norobots">No robot. Use the Robot tool: click a start, then a goal.</p>
+
+    <h2>Checks</h2>
+    <ul id="problems"></ul>
+
+    <h2>Save</h2>
+    <div class="row"><label>Name</label><input id="name" placeholder="my_scene" style="flex:1"><button class="primary" id="save">Save</button></div>
+    <div id="savemsg" class="muted"></div>
+
+    <h2>Run</h2>
+    <div class="row"><label>Planner</label><select id="planner"></select><button class="primary" id="run">Run</button></div>
+    <div id="runmsg" class="muted">Saves the scene, then runs the planner on it and opens its viewer.</div>
+  </div>
+</div>
+<script>
+"use strict";
+// ------------------------------------------------------------------ state ---
+const COLORS = ["#e6194b", "#3cb44b", "#0082c8", "#f58230", "#911eb4", "#46f0f0", "#f032e6", "#808000"];
+const CAR = { length: 3.2, width: 1.6 };   // drawn size of a robot
+const MIN_ROBOT_DIST = 4;                 // the team planners' robot_min_distance default
+let scene = emptyScene();
+let tool = "select";
+let sel = null;          // {kind: "obs"|"vertex"|"start"|"goal"|"heading", i, j}
+let drawing = null;      // rect: {a, b}; poly: [points]; robot: {start}
+let drag = null;         // {kind, i, j, last, moved}
+let view = { s: 10, ox: 0, oy: 0 };  // screen = (x * s + ox, -y * s + oy)
+let mouse = null, pan = null;
+const undoStack = [];
+let loadedName = "";
+
+function emptyScene() {
+  return { bounds: [-30, -15, 30, 15], cells: [128, 128], view: null, obstacles: [], robots: [] };
+}
+
+// ------------------------------------------------------------- geometry ----
+const canvas = document.getElementById("c");
+const ctx = canvas.getContext("2d");
+const toScreen = ([x, y]) => [x * view.s + view.ox, -y * view.s + view.oy];
+const toWorld = ([px, py]) => [(px - view.ox) / view.s, -(py - view.oy) / view.s];
+function snapP(p) {
+  if (!document.getElementById("snap").checked) return p;
+  const g = parseFloat(document.getElementById("snapstep").value) || 0.5;
+  return [Math.round(p[0] / g) * g, Math.round(p[1] / g) * g];
+}
+function inside(p, poly) {
+  let c = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > p[1]) != (yj > p[1]) && p[0] < (xj - xi) * (p[1] - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+function segDist(p, a, b) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], l2 = dx * dx + dy * dy;
+  const t = l2 ? Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / l2)) : 0;
+  return Math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy);
+}
+function polyDist(p, poly) {
+  if (inside(p, poly)) return 0;
+  let d = Infinity;
+  for (let i = 0; i < poly.length; i++) d = Math.min(d, segDist(p, poly[i], poly[(i + 1) % poly.length]));
+  return d;
+}
+const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+const headingHandle = r => [r.start[0] + 3 * Math.cos(r.start[2]), r.start[1] + 3 * Math.sin(r.start[2])];
+const round = v => Math.round(v * 1000) / 1000;
+
+// -------------------------------------------------------------- drawing ----
+function resize() {
+  const r = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  canvas.width = r.width * dpr; canvas.height = r.height * dpr;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+function fit() {
+  const r = canvas.getBoundingClientRect(), [x0, y0, x1, y1] = scene.bounds, m = 30;
+  view.s = Math.min((r.width - 2 * m) / (x1 - x0), (r.height - 2 * m) / (y1 - y0));
+  view.ox = r.width / 2 - (x0 + x1) / 2 * view.s;
+  view.oy = r.height / 2 + (y0 + y1) / 2 * view.s;
+  draw();
+}
+function path(points, close) {
+  ctx.beginPath();
+  points.forEach((p, k) => { const [x, y] = toScreen(p); k ? ctx.lineTo(x, y) : ctx.moveTo(x, y); });
+  if (close) ctx.closePath();
+}
+function draw() {
+  const r = canvas.getBoundingClientRect();
+  ctx.clearRect(0, 0, r.width, r.height);
+  const [x0, y0, x1, y1] = scene.bounds;
+  // floor and grid
+  ctx.fillStyle = "#dfe4ea"; path([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true); ctx.fill();
+  ctx.strokeStyle = "#cfd5dc"; ctx.lineWidth = 1;
+  const step = view.s > 14 ? 1 : 5;
+  for (let x = Math.ceil(x0 / step) * step; x <= x1; x += step) { path([[x, y0], [x, y1]]); ctx.stroke(); }
+  for (let y = Math.ceil(y0 / step) * step; y <= y1; y += step) { path([[x0, y], [x1, y]]); ctx.stroke(); }
+  ctx.strokeStyle = "#7a8591"; ctx.lineWidth = 2; path([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], true); ctx.stroke();
+  // obstacles
+  scene.obstacles.forEach((poly, i) => {
+    const on = sel && (sel.kind == "obs" || sel.kind == "vertex") && sel.i == i;
+    ctx.fillStyle = on ? "#b88fa0" : "#9a7c88"; path(poly, true); ctx.fill();
+    ctx.strokeStyle = on ? "#0b63ce" : "#5d4952"; ctx.lineWidth = on ? 2 : 1; ctx.stroke();
+    if (on) poly.forEach(p => { const [x, y] = toScreen(p); ctx.fillStyle = "#fff"; ctx.strokeStyle = "#0b63ce";
+      ctx.beginPath(); ctx.rect(x - 4, y - 4, 8, 8); ctx.fill(); ctx.stroke(); });
+  });
+  // robots
+  const bad = problems().bad;
+  scene.robots.forEach((rb, i) => {
+    const col = COLORS[i % COLORS.length];
+    ctx.setLineDash([4, 4]); ctx.strokeStyle = col; ctx.lineWidth = 1;
+    path([rb.start, rb.goal]); ctx.stroke(); ctx.setLineDash([]);
+    // goal
+    const [gx, gy] = toScreen(rb.goal);
+    ctx.beginPath(); ctx.arc(gx, gy, Math.max(4, rb.goal[2] * view.s), 0, 2 * Math.PI);
+    ctx.fillStyle = col + "33"; ctx.fill(); ctx.strokeStyle = bad.has("g" + i) ? "#d00" : col;
+    ctx.lineWidth = sel && sel.kind == "goal" && sel.i == i ? 3 : 1.5; ctx.stroke();
+    ctx.fillStyle = "#222"; ctx.font = "bold 12px system-ui"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText("G" + i, gx, gy);
+    // start: the car
+    const [x, y, th] = rb.start, c = Math.cos(th), s = Math.sin(th), L = CAR.length / 2, W = CAR.width / 2;
+    const body = [[-L, -W], [L, -W], [L, W], [-L, W]].map(([u, v]) => [x + u * c - v * s, y + u * s + v * c]);
+    ctx.fillStyle = col; path(body, true); ctx.fill();
+    ctx.strokeStyle = bad.has("s" + i) ? "#d00" : (sel && sel.kind == "start" && sel.i == i ? "#000" : "#333");
+    ctx.lineWidth = bad.has("s" + i) || (sel && sel.kind == "start" && sel.i == i) ? 3 : 1; ctx.stroke();
+    const h = headingHandle(rb);
+    ctx.strokeStyle = "#333"; ctx.lineWidth = 1.5; path([[x, y], h]); ctx.stroke();
+    const [hx, hy] = toScreen(h);
+    ctx.beginPath(); ctx.arc(hx, hy, 5, 0, 2 * Math.PI); ctx.fillStyle = "#fff"; ctx.fill(); ctx.stroke();
+    const [sx, sy] = toScreen([x, y]);
+    ctx.fillStyle = "#fff"; ctx.fillText(String(i), sx, sy);
+  });
+  // drawing in progress
+  ctx.strokeStyle = "#0b63ce"; ctx.lineWidth = 2;
+  if (tool == "rect" && drawing) {
+    const [a, b] = [drawing.a, drawing.b];
+    path([a, [b[0], a[1]], b, [a[0], b[1]]], true); ctx.stroke();
+  } else if (tool == "poly" && drawing && drawing.length) {
+    path(mouse ? [...drawing, snapP(mouse)] : drawing); ctx.stroke();
+    drawing.forEach(p => { const [x, y] = toScreen(p); ctx.fillStyle = "#0b63ce"; ctx.fillRect(x - 3, y - 3, 6, 6); });
+  } else if (tool == "robot" && drawing && mouse) {
+    path([drawing.start, snapP(mouse)]); ctx.setLineDash([4, 4]); ctx.stroke(); ctx.setLineDash([]);
+    const [x, y] = toScreen(drawing.start); ctx.beginPath(); ctx.arc(x, y, 6, 0, 2 * Math.PI); ctx.stroke();
+  }
+}
+
+// ---------------------------------------------------------------- checks ----
+function problems() {
+  const out = [], bad = new Set(), [x0, y0, x1, y1] = scene.bounds;
+  const outOf = p => p[0] < x0 || p[0] > x1 || p[1] < y0 || p[1] > y1;
+  const blocked = (p, clear) => scene.obstacles.findIndex(o => polyDist(p, o) < clear);
+  scene.robots.forEach((r, i) => {
+    if (outOf(r.start)) { out.push(`robot ${i}: the start is outside the bounds`); bad.add("s" + i); }
+    if (outOf(r.goal)) { out.push(`robot ${i}: the goal is outside the bounds`); bad.add("g" + i); }
+    const o = blocked(r.start, CAR.width);
+    if (o >= 0) { out.push(`robot ${i}: the start touches obstacle ${o}`); bad.add("s" + i); }
+    if (scene.obstacles.some(p => inside(r.goal, p))) { out.push(`robot ${i}: the goal is inside an obstacle`); bad.add("g" + i); }
+    if (!(r.goal[2] > 0)) { out.push(`robot ${i}: the goal radius must be > 0`); bad.add("g" + i); }
+    for (let j = 0; j < i; j++) {
+      if (dist(r.start, scene.robots[j].start) < MIN_ROBOT_DIST) {
+        out.push(`robots ${j} and ${i}: the starts are closer than ${MIN_ROBOT_DIST} (the team planners need that much)`);
+        bad.add("s" + i); bad.add("s" + j);
+      }
+      if (dist(r.goal, scene.robots[j].goal) < MIN_ROBOT_DIST) {
+        out.push(`robots ${j} and ${i}: the goals are closer than ${MIN_ROBOT_DIST}`); bad.add("g" + i); bad.add("g" + j);
+      }
+    }
+  });
+  scene.obstacles.forEach((p, i) => { if (p.length < 3) out.push(`obstacle ${i} has fewer than 3 corners`); });
+  return { list: out, bad };
+}
+
+// ----------------------------------------------------------------- panel ----
+const $ = id => document.getElementById(id);
+function refreshPanel() {
+  const [x0, y0, x1, y1] = scene.bounds;
+  $("minx").value = x0; $("miny").value = y0; $("maxx").value = x1; $("maxy").value = y1;
+  const t = $("robots");
+  t.innerHTML = scene.robots.length ? "<tr><th></th><th colspan=3>start x, y, heading°</th><th colspan=3>goal x, y, radius</th><th></th></tr>" : "";
+  scene.robots.forEach((r, i) => {
+    const tr = document.createElement("tr");
+    const cell = (value, set) => {
+      const td = document.createElement("td"), inp = document.createElement("input");
+      inp.type = "number"; inp.step = "0.5"; inp.value = round(value);
+      inp.onchange = () => { pushUndo(); set(parseFloat(inp.value) || 0); changed(); };
+      td.appendChild(inp); return td;
+    };
+    const head = document.createElement("td");
+    head.innerHTML = `<span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span>${i}`;
+    tr.append(head,
+      cell(r.start[0], v => r.start[0] = v), cell(r.start[1], v => r.start[1] = v),
+      cell(r.start[2] * 180 / Math.PI, v => r.start[2] = v * Math.PI / 180),
+      cell(r.goal[0], v => r.goal[0] = v), cell(r.goal[1], v => r.goal[1] = v), cell(r.goal[2], v => r.goal[2] = v));
+    const del = document.createElement("td"), b = document.createElement("button");
+    b.textContent = "✕"; b.title = "Delete robot " + i;
+    b.onclick = () => { pushUndo(); scene.robots.splice(i, 1); sel = null; changed(); };
+    del.appendChild(b); tr.appendChild(del); t.appendChild(tr);
+  });
+  $("norobots").style.display = scene.robots.length ? "none" : "";
+  const p = problems().list;
+  $("problems").innerHTML = p.length ? p.map(s => `<li>${s}</li>`).join("") : '<span class="muted">No problem found.</span>';
+}
+function changed() { refreshPanel(); draw(); }
+function pushUndo() { undoStack.push(JSON.stringify(scene)); if (undoStack.length > 200) undoStack.shift(); }
+function undo() { if (undoStack.length) { scene = JSON.parse(undoStack.pop()); sel = null; drawing = null; changed(); } }
+for (const id of ["minx", "miny", "maxx", "maxy"]) $(id).onchange = () => {
+  const v = ["minx", "miny", "maxx", "maxy"].map(k => parseFloat($(k).value));
+  if (v.some(isNaN) || v[0] >= v[2] || v[1] >= v[3]) { refreshPanel(); return; }
+  pushUndo(); scene.bounds = v; scene.view = null; changed(); fit();
+};
+
+// ------------------------------------------------------------------ tools ---
+function setTool(t) {
+  tool = t; drawing = null;
+  document.querySelectorAll("#tools [data-tool]").forEach(b => b.classList.toggle("on", b.dataset.tool == t));
+  $("hint").textContent = {
+    select: "Drag an obstacle, a corner, a robot, its heading handle (white dot) or its goal. Right-drag or wheel: pan and zoom.",
+    rect: "Drag to draw a rectangle.",
+    poly: "Click each corner. Double-click, Enter or a click on the first corner closes it. Esc cancels.",
+    robot: "Click the start, then the goal. The robot faces its goal; drag the white dot to turn it.",
+  }[t];
+  draw();
+}
+document.querySelectorAll("#tools [data-tool]").forEach(b => b.onclick = () => setTool(b.dataset.tool));
+function deleteSelection() {
+  if (!sel) return;
+  pushUndo();
+  if (sel.kind == "obs") scene.obstacles.splice(sel.i, 1);
+  else if (sel.kind == "vertex") {
+    const poly = scene.obstacles[sel.i];
+    if (poly.length > 3) poly.splice(sel.j, 1); else scene.obstacles.splice(sel.i, 1);
+  } else scene.robots.splice(sel.i, 1);
+  sel = null; changed();
+}
+$("del").onclick = deleteSelection;
+$("undo").onclick = undo;
+$("fit").onclick = fit;
+
+function hit(p) {
+  const tol = 8 / view.s;
+  for (let i = scene.robots.length - 1; i >= 0; i--) {
+    const r = scene.robots[i];
+    if (dist(p, headingHandle(r)) < tol) return { kind: "heading", i };
+  }
+  for (let i = scene.robots.length - 1; i >= 0; i--) {
+    const r = scene.robots[i];
+    if (dist(p, r.start) < Math.max(CAR.length / 2, tol)) return { kind: "start", i };
+    if (dist(p, r.goal) < Math.max(r.goal[2], tol)) return { kind: "goal", i };
+  }
+  if (sel && (sel.kind == "obs" || sel.kind == "vertex")) {
+    const poly = scene.obstacles[sel.i];
+    for (let j = 0; j < poly.length; j++) if (dist(p, poly[j]) < tol) return { kind: "vertex", i: sel.i, j };
+  }
+  for (let i = scene.obstacles.length - 1; i >= 0; i--) if (inside(p, scene.obstacles[i])) return { kind: "obs", i };
+  return null;
+}
+function closePoly() {
+  if (drawing && drawing.length >= 3) { pushUndo(); scene.obstacles.push(drawing); sel = { kind: "obs", i: scene.obstacles.length - 1 }; }
+  drawing = null; changed();
+}
+const eventPos = e => { const r = canvas.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+canvas.oncontextmenu = e => e.preventDefault();
+canvas.onmousedown = e => {
+  const px = eventPos(e), p = toWorld(px);
+  if (e.button == 2 || e.button == 1) { pan = { px, ox: view.ox, oy: view.oy }; return; }
+  if (tool == "select") {
+    sel = hit(p);
+    if (sel) drag = { ...sel, last: snapP(p), moved: false };
+    changed();
+  } else if (tool == "rect") {
+    drawing = { a: snapP(p), b: snapP(p) };
+  } else if (tool == "poly") {
+    const q = snapP(p);
+    if (!drawing) drawing = [];
+    if (drawing.length >= 3 && dist(q, drawing[0]) < 8 / view.s) return closePoly();
+    if (e.detail >= 2) return closePoly();  // a double-click: its first click added the point
+    drawing.push(q); draw();
+  } else if (tool == "robot") {
+    const q = snapP(p);
+    if (!drawing) { drawing = { start: q }; draw(); return; }
+    pushUndo();
+    const s = drawing.start, th = Math.atan2(q[1] - s[1], q[0] - s[0]);
+    scene.robots.push({ start: [s[0], s[1], round(th)], goal: [q[0], q[1], 2.5] });
+    sel = { kind: "start", i: scene.robots.length - 1 }; drawing = null; changed();
+  }
+};
+canvas.onmousemove = e => {
+  const px = eventPos(e), p = toWorld(px);
+  mouse = p;
+  $("pos").textContent = `x ${p[0].toFixed(2)}, y ${p[1].toFixed(2)}`;
+  if (pan) { view.ox = pan.ox + px[0] - pan.px[0]; view.oy = pan.oy + px[1] - pan.px[1]; draw(); return; }
+  if (tool == "rect" && drawing) { drawing.b = snapP(p); draw(); return; }
+  if (!drag) { if (tool != "select") draw(); return; }
+  const q = snapP(p), dx = q[0] - drag.last[0], dy = q[1] - drag.last[1];
+  if (drag.kind == "heading") {
+    const r = scene.robots[drag.i];
+    if (!drag.moved) { pushUndo(); drag.moved = true; }
+    r.start[2] = round(Math.atan2(p[1] - r.start[1], p[0] - r.start[0]));
+    changed(); return;
+  }
+  if (!dx && !dy) return;
+  if (!drag.moved) { pushUndo(); drag.moved = true; }
+  if (drag.kind == "obs") scene.obstacles[drag.i].forEach(v => { v[0] += dx; v[1] += dy; });
+  else if (drag.kind == "vertex") scene.obstacles[drag.i][drag.j] = q;
+  else if (drag.kind == "start") { const r = scene.robots[drag.i]; r.start[0] = q[0]; r.start[1] = q[1]; }
+  else if (drag.kind == "goal") { const r = scene.robots[drag.i]; r.goal[0] = q[0]; r.goal[1] = q[1]; }
+  drag.last = q; changed();
+};
+window.onmouseup = () => {
+  pan = null; drag = null;
+  if (tool == "rect" && drawing) {
+    const { a, b } = drawing;
+    if (Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(a[1] - b[1]) > 1e-6) {
+      pushUndo();
+      scene.obstacles.push([[a[0], a[1]], [b[0], a[1]], [b[0], b[1]], [a[0], b[1]]]);
+      sel = { kind: "obs", i: scene.obstacles.length - 1 };
+    }
+    drawing = null; changed();
+  }
+};
+canvas.onwheel = e => {
+  e.preventDefault();
+  const px = eventPos(e), p = toWorld(px), k = Math.exp(-e.deltaY * 0.0015);
+  view.s *= k; view.ox = px[0] - p[0] * view.s; view.oy = px[1] + p[1] * view.s; draw();
+};
+window.onkeydown = e => {
+  if (e.target.tagName == "INPUT" || e.target.tagName == "SELECT") return;
+  if ((e.ctrlKey || e.metaKey) && e.key == "z") { undo(); e.preventDefault(); return; }
+  const k = e.key.toLowerCase();
+  if (k == "v") setTool("select"); else if (k == "r") setTool("rect"); else if (k == "p") setTool("poly");
+  else if (k == "b") setTool("robot"); else if (k == "f") fit();
+  else if (e.key == "Delete" || e.key == "Backspace") deleteSelection();
+  else if (e.key == "Enter" && tool == "poly") closePoly();
+  else if (e.key == "Escape") { drawing = null; sel = null; changed(); }
+};
+
+// -------------------------------------------------------------- server ----
+async function api(path, body) {
+  const r = await fetch("/edit/api/" + path, body === undefined ? {} :
+    { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  return r.json();
+}
+let files = { scenes: [], queries: [], planners: [] };
+async function loadFiles() {
+  files = await api("files");
+  $("scenefile").innerHTML = files.scenes.map(f => `<option>${f}</option>`).join("");
+  $("planner").innerHTML = files.planners.map(p => `<option${p == "coop" ? " selected" : ""}>${p}</option>`).join("");
+  sceneChanged();
+}
+function sceneChanged() {
+  const s = $("scenefile").value, dir = s.slice(0, s.lastIndexOf("/") + 1);
+  const qs = files.queries.filter(q => q.startsWith(dir));
+  $("queryfile").innerHTML = '<option value="">(no robots)</option>' + qs.map(q => `<option>${q}</option>`).join("");
+  if (qs.length) $("queryfile").value = qs[0];
+}
+$("scenefile").onchange = sceneChanged;
+$("open").onclick = async () => {
+  const s = $("scenefile").value, q = $("queryfile").value;
+  const r = await api(`scene?scene=${encodeURIComponent(s)}&query=${encodeURIComponent(q)}`);
+  if (r.error) { alert(r.error); return; }
+  pushUndo(); scene = r; sel = null; drawing = null;
+  loadedName = s.split("/").slice(-1)[0].replace(/\.txt$/, "");
+  $("name").value = loadedName + "_edit";
+  changed(); fit();
+};
+$("new").onclick = () => { pushUndo(); scene = emptyScene(); sel = null; $("name").value = ""; changed(); fit(); };
+
+async function save(overwrite) {
+  const name = $("name").value.trim();
+  if (!name) { $("savemsg").textContent = "Give the scene a name."; $("name").focus(); return null; }
+  let r = await api("save", { name, scene, overwrite });
+  if (r.exists) {
+    if (!confirm(`These files exist:\n${r.exists.join("\n")}\n\nReplace them?`)) return null;
+    r = await api("save", { name, scene, overwrite: true });
+  }
+  if (r.error) { $("savemsg").textContent = r.error; return null; }
+  $("savemsg").innerHTML = `Saved ${r.saved.map(f => `<code>${f}</code>`).join(", ")}.<br>Run it: ` +
+    `<code>./le run coop ${r.conf} --viz</code>`;
+  loadFiles();
+  return r.conf;
+}
+$("save").onclick = () => save(false);
+$("run").onclick = async () => {
+  if (!scene.robots.length) { $("runmsg").textContent = "Add at least one robot first."; return; }
+  const tab = window.open("about:blank", "_blank");  // now, while the click allows it
+  const conf = await save(false);
+  if (!conf) { if (tab) tab.close(); return; }
+  const planner = $("planner").value;
+  const r = await api("run", { conf, planner });
+  if (r.error) { $("runmsg").textContent = r.error; if (tab) tab.close(); return; }
+  $("runmsg").textContent = `Building and starting ${planner}...`;
+  for (;;) {
+    const s = await (await fetch("/api/spawn?token=" + r.token)).json();
+    if (s.url) {
+      $("runmsg").innerHTML = `Running: <a href="${s.url}" target="_blank">${s.url}</a>`;
+      if (tab) tab.location = s.url; else window.open(s.url, "_blank");
+      return;
+    }
+    if (s.error) {
+      $("runmsg").innerHTML = "The run failed:<pre></pre>";
+      $("runmsg").querySelector("pre").textContent = s.error;
+      if (tab) tab.close();
+      return;
+    }
+    $("runmsg").textContent = s.state;
+    await new Promise(ok => setTimeout(ok, 500));
+  }
+};
+
+window.onresize = resize;
+setTool("select");
+resize(); fit(); refreshPanel(); loadFiles();
+</script>
+</body>
+</html>
