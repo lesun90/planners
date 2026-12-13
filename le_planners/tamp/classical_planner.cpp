@@ -79,6 +79,9 @@ namespace le_planners::tamp
             {
                 if(::chdir(cwd.c_str()) != 0)
                     ::_exit(127);
+                // Keep our stdout for le_demo's own result: fast-downward logs go to stderr.
+                if(::dup2(STDERR_FILENO, STDOUT_FILENO) < 0)
+                    ::_exit(127);
                 ::execvp(args[0], args.data());
                 ::_exit(127);
             }
@@ -101,8 +104,20 @@ namespace le_planners::tamp
         std::ofstream(domain) << domain_pddl;
         std::ofstream(problem) << problem_pddl << "\n";
 
-        const std::vector<std::string> argv{"python3",     script_,          "--plan-file", plan.string(), "--alias",
-                                            alias_,        "--log-level",    "warning",     domain.string(),
+        // Portfolio aliases (for example seq-opt-fdss-1) refuse to run without a
+        // time limit. A fixed limit keeps the portfolio's time slices the same on
+        // every call, whatever is left of the run's own budget.
+        const std::vector<std::string> argv{"python3",
+                                            script_,
+                                            "--overall-time-limit",
+                                            "60s",
+                                            "--plan-file",
+                                            plan.string(),
+                                            "--alias",
+                                            alias_,
+                                            "--log-level",
+                                            "warning",
+                                            domain.string(),
                                             problem.string()};
         const int code = Run(argv, dir.Path());
         // fast-downward exit codes: 0 = plan found; 10/11/12 = unsolvable / search incomplete.
@@ -111,7 +126,12 @@ namespace le_planners::tamp
             VLOG(1) << "fast-downward exited with code " << code;
             return std::nullopt;
         }
-        std::ifstream in(plan);
+        // Anytime aliases (for example seq-sat-lama-2011) write sas_plan.1,
+        // sas_plan.2, ...; each plan is better than the one before. Use the last.
+        fs::path plan_file = plan;
+        for(int i = 1; fs::exists(plan.string() + "." + std::to_string(i)); ++i)
+            plan_file = plan.string() + "." + std::to_string(i);
+        std::ifstream in(plan_file);
         if(!in)
             return std::nullopt;
         std::stringstream ss;
