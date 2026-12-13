@@ -188,9 +188,11 @@ namespace
                   { return std::tie(a.spec.seed, a.spec.scene, a.spec.planner) < std::tie(b.spec.seed, b.spec.scene, b.spec.planner); });
 
         bench::WriteRunsCsv(rows, out_dir / "runs.csv");
+        bench::WriteTracesCsv(rows, out_dir / "traces.csv");
         const auto summary = bench::Summarize(plan, rows);
         bench::WriteSummaryCsv(summary, out_dir / "summary.csv");
-        const std::string md = bench::SummaryMarkdown(plan, summary, rows.size());
+        const std::string md =
+            bench::SummaryMarkdown(plan, summary, rows.size()) + bench::CostOverTimeMarkdown(plan, rows);
         std::ofstream(out_dir / "summary.md") << md;
         std::cout << "\n" << md << "\nResults: " << out_dir.string() << "\n";
 

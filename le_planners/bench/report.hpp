@@ -31,6 +31,15 @@ namespace le_planners::bench
     /// that any run reported, sorted by name).
     void WriteRunsCsv(const std::vector<RunRow>& rows, const std::filesystem::path& path);
 
+    /// traces.csv: planner, scene, seed, seconds, iteration, cost: every
+    /// point of every run's best cost over time (RunResult.cost_trace).
+    void WriteTracesCsv(const std::vector<RunRow>& rows, const std::filesystem::path& path);
+
+    /// Markdown: per scene, the median best cost of each planner at 10%, 25%,
+    /// 50% and 100% of the time limit. Empty unless a planner improves its
+    /// solution over time (an anytime planner such as rrt_star).
+    [[nodiscard]] std::string CostOverTimeMarkdown(const BenchPlan& plan, const std::vector<RunRow>& rows);
+
     /// Per scene in bench order (plus "all" when there are several scenes),
     /// planners ranked by success rate, then median time, then mean solved time.
     [[nodiscard]] std::vector<SummaryRow> Summarize(const BenchPlan& plan, const std::vector<RunRow>& rows);

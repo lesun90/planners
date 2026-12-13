@@ -33,7 +33,7 @@ namespace le_planners::bench
     {
         bool   solved      = false;
         bool   error       = false;  ///< crashed, killed, or exited with an error
-        double seconds     = 0;      ///< planner wall time
+        double seconds     = 0;      ///< planner wall time to the first solution (all of it if not solved)
         double path_length = 0;      ///< meaningful when solved
         double iterations  = 0;
         double max_rss_mb  = 0;
@@ -58,6 +58,42 @@ namespace le_planners::bench
         double       iterations_median  = std::numeric_limits<double>::quiet_NaN();
         double       max_rss_mb_max     = 0;
     };
+
+    /// One point of a run's best cost over time (RunResult.cost_trace).
+    struct CostSample
+    {
+        double seconds = 0;
+        double cost    = 0;
+    };
+
+    /// The best cost of a run at time `t`: its last point at or before `t`;
+    /// infinity if it had no solution yet. `trace` is in time order.
+    [[nodiscard]] inline double CostAt(const std::vector<CostSample>& trace, const double t)
+    {
+        double best = std::numeric_limits<double>::infinity();
+        for(const auto& p : trace)
+        {
+            if(p.seconds > t)
+                break;
+            best = std::min(best, p.cost);
+        }
+        return best;
+    }
+
+    /// The median of costs where infinity means "no solution": it stays
+    /// infinite until more than half of the runs have one. (Quantile would
+    /// interpolate inf - inf.)
+    [[nodiscard]] inline double MedianCost(std::vector<double> costs)
+    {
+        if(costs.empty())
+            return std::numeric_limits<double>::quiet_NaN();
+        std::sort(costs.begin(), costs.end());
+        const std::size_t n = costs.size();
+        if(n % 2 == 1)
+            return costs[n / 2];
+        const double a = costs[n / 2 - 1], b = costs[n / 2];
+        return std::isinf(b) ? b : (a + b) / 2;
+    }
 
     /// Summarises runs. `time_limit` is the per-run limit in seconds, or
     /// infinity when the runs were limited by iterations only; then a failed

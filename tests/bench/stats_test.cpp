@@ -57,4 +57,26 @@ namespace le_planners::bench
         EXPECT_DOUBLE_EQ(s.time_median.value, 4);
         EXPECT_FALSE(s.time_median.censored);
     }
+
+    // Anytime planners: the best cost of a run at a time, and the median over
+    // runs, where a run with no solution yet is infinite.
+    TEST(BenchStats, CostAtTakesTheLastPointBeforeTheTime)
+    {
+        const std::vector<CostSample> trace{{.seconds = 1, .cost = 50}, {.seconds = 3, .cost = 45}, {.seconds = 7, .cost = 44}};
+        EXPECT_TRUE(std::isinf(CostAt(trace, 0.5)));
+        EXPECT_DOUBLE_EQ(CostAt(trace, 1), 50);
+        EXPECT_DOUBLE_EQ(CostAt(trace, 5), 45);
+        EXPECT_DOUBLE_EQ(CostAt(trace, 100), 44);
+        EXPECT_TRUE(std::isinf(CostAt({}, 100)));
+    }
+
+    TEST(BenchStats, MedianCostIsInfiniteUntilHalfTheRunsHaveASolution)
+    {
+        const double inf = std::numeric_limits<double>::infinity();
+        EXPECT_DOUBLE_EQ(MedianCost({3, 1, 2}), 2);
+        EXPECT_DOUBLE_EQ(MedianCost({4, 1, 2, 3}), 2.5);
+        EXPECT_DOUBLE_EQ(MedianCost({1, 2, inf}), 2);
+        EXPECT_TRUE(std::isinf(MedianCost({1, 2, inf, inf})));
+        EXPECT_TRUE(std::isnan(MedianCost({})));
+    }
 }

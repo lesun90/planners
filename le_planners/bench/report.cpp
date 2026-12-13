@@ -23,9 +23,19 @@ namespace le_planners::bench
             return ss.str();
         }
 
+        /// Three significant digits: anytime planners solve in milliseconds.
+        std::string FmtSeconds(const double v)
+        {
+            if(std::isnan(v))
+                return "-";
+            std::ostringstream ss;
+            ss << std::setprecision(3) << v;
+            return ss.str();
+        }
+
         std::string FmtTime(const TimeQuantile& q, const double limit)
         {
-            return q.censored ? "> " + Fmt(limit, 0) : Fmt(q.value, 2);
+            return q.censored ? "> " + Fmt(limit, 0) : FmtSeconds(q.value);
         }
 
         /// CSV field, quoted when needed (RFC 4180).
@@ -53,9 +63,11 @@ namespace le_planners::bench
             s.solved     = r.outcome.Solved();
             s.error      = r.outcome.IsError();
             s.max_rss_mb = r.outcome.max_rss_mb;
-            if(r.outcome.result)
+            if(const auto& res = r.outcome.result)
             {
-                s.seconds     = r.outcome.result->seconds();
+                // Time to solve: to the first solution, for anytime planners
+                // too (they go on to the limit). Older results lack the field.
+                s.seconds = s.solved && res->first_solution_seconds() > 0 ? res->first_solution_seconds() : res->seconds();
                 s.path_length = r.outcome.result->path_length();
                 s.iterations  = static_cast<double>(r.outcome.result->iterations());
             }
@@ -74,7 +86,7 @@ namespace le_planners::bench
                     metric_names.insert(k);
 
         auto out = OpenOut(path);
-        out << "planner,scene,seed,status,solved,seconds,process_seconds,iterations,stop_reason,path_length,"
+        out << "planner,scene,seed,status,solved,seconds,first_solution_seconds,process_seconds,iterations,stop_reason,path_length,"
                "solution_steps,num_robots,max_rss_mb,exit_code,signal,fingerprint,config";
         for(const auto& m : metric_names)
             out << "," << Csv("m:" + m);
@@ -84,7 +96,8 @@ namespace le_planners::bench
             const auto& o   = r.outcome;
             const auto* res = o.result ? &*o.result : nullptr;
             out << Csv(r.spec.planner) << "," << Csv(r.spec.scene) << "," << r.spec.seed << "," << o.Status() << ","
-                << (o.Solved() ? 1 : 0) << "," << (res ? res->seconds() : o.process_seconds) << "," << o.process_seconds
+                << (o.Solved() ? 1 : 0) << "," << (res ? res->seconds() : o.process_seconds) << ","
+                << (res && o.Solved() ? std::to_string(res->first_solution_seconds()) : "") << "," << o.process_seconds
                 << "," << (res ? std::to_string(res->iterations()) : "") << "," << (res ? res->stop_reason() : "") << ","
                 << (res ? res->path_length() : 0.0) << "," << (res ? std::to_string(res->solution_steps()) : "") << ","
                 << (res ? std::to_string(res->num_robots()) : "") << "," << o.max_rss_mb << "," << o.exit_code << ","
@@ -98,6 +111,78 @@ namespace le_planners::bench
             }
             out << "\n";
         }
+    }
+
+    void WriteTracesCsv(const std::vector<RunRow>& rows, const std::filesystem::path& path)
+    {
+        auto out = OpenOut(path);
+        out << "planner,scene,seed,seconds,iteration,cost\n" << std::setprecision(10);
+        for(const auto& r : rows)
+            if(r.outcome.result)
+                for(const auto& p : r.outcome.result->cost_trace())
+                    out << Csv(r.spec.planner) << "," << Csv(r.spec.scene) << "," << r.spec.seed << "," << p.seconds()
+                        << "," << p.iteration() << "," << p.cost() << "\n";
+    }
+
+    std::string CostOverTimeMarkdown(const BenchPlan& plan, const std::vector<RunRow>& rows)
+    {
+        bool   anytime = false;
+        double horizon = plan.time_limit;
+        if(!std::isfinite(horizon))  // limited by iterations: up to the slowest run
+            horizon = 0;
+        for(const auto& r : rows)
+            if(const auto& res = r.outcome.result)
+            {
+                anytime = anytime || res->cost_trace_size() > 1;
+                if(!std::isfinite(plan.time_limit))
+                    horizon = std::max(horizon, res->seconds());
+            }
+        if(!anytime)
+            return "";
+        const std::vector<double> fractions{0.1, 0.25, 0.5, 1.0};
+        std::vector<std::string>  scenes = plan.scenes;
+        if(scenes.size() > 1)
+            scenes.push_back("all");
+        std::ostringstream md;
+        md << "\n## Best cost over time\n\nThe median, over seeds, of the best solution cost at each time. A run with no "
+              "solution yet counts as infinite, so `-` means that half of the runs had none. A planner that stops at "
+              "its first solution keeps that cost. Plot it with `scripts/plot_bench.py`.\n";
+        for(const auto& scene : scenes)
+        {
+            md << "\n### " << (scene == "all" ? std::string("All scenes") : "Scene `" + scene + "`") << "\n\n| planner |";
+            for(const double f : fractions)
+                md << " " << Fmt(f * horizon, 1) << " s |";
+            md << "\n|---|";
+            for(std::size_t i = 0; i < fractions.size(); ++i)
+                md << "---|";
+            md << "\n";
+            for(const auto& planner : plan.planners)
+            {
+                std::vector<std::vector<CostSample>> traces;
+                for(const auto& r : rows)
+                    if(r.spec.planner == planner && (scene == "all" || r.spec.scene == scene))
+                    {
+                        std::vector<CostSample> t;
+                        if(const auto& res = r.outcome.result)
+                            for(const auto& p : res->cost_trace())
+                                t.push_back({p.seconds(), p.cost()});
+                        traces.push_back(std::move(t));
+                    }
+                if(traces.empty())
+                    continue;
+                md << "| " << planner << " |";
+                for(const double f : fractions)
+                {
+                    std::vector<double> costs;
+                    for(const auto& t : traces)
+                        costs.push_back(CostAt(t, f * horizon));
+                    const double m = MedianCost(costs);
+                    md << " " << (std::isfinite(m) ? Fmt(m, 2) : "-") << " |";
+                }
+                md << "\n";
+            }
+        }
+        return md.str();
     }
 
     std::vector<SummaryRow> Summarize(const BenchPlan& plan, const std::vector<RunRow>& rows)
@@ -165,7 +250,8 @@ namespace le_planners::bench
         if(plan.bench.termination().has_max_iterations())
             md << ", " << plan.bench.termination().max_iterations() << " iterations";
         md << ".\n\n"
-           << "Ranked by success rate, then median time. Times are planner wall-clock seconds (roadmap included). "
+           << "Ranked by success rate, then median time. Times are planner wall-clock seconds (roadmap included) to the "
+              "first solution. "
               "The median and quartiles are over all runs; a run that did not solve counts at the limit, so `> limit` "
               "means fewer than that share of runs solved. Path length and mean time are over solved runs.\n";
 
@@ -184,7 +270,7 @@ namespace le_planners::bench
             md << "| " << r.rank << " | " << r.planner << " | " << s.solved << "/" << s.runs << " ("
                << Fmt(100.0 * s.success_rate, 0) << "%) | " << FmtTime(s.time_median, plan.time_limit) << " ["
                << FmtTime(s.time_q25, plan.time_limit) << ", " << FmtTime(s.time_q75, plan.time_limit) << "] | "
-               << Fmt(s.solved_time_mean, 2) << " | " << Fmt(s.path_length_mean, 1) << " | " << Fmt(s.iterations_median, 0)
+               << FmtSeconds(s.solved_time_mean) << " | " << Fmt(s.path_length_mean, 1) << " | " << Fmt(s.iterations_median, 0)
                << " | " << Fmt(s.max_rss_mb_max, 0) << " | " << s.errors << " |\n";
         }
         return md.str();
