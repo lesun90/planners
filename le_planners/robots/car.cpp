@@ -3,6 +3,8 @@
 #include <chrono>
 #include <cmath>
 #include <numbers>
+#include <tuple>
+#include <utility>
 
 namespace le_planners
 {
@@ -194,6 +196,48 @@ namespace le_planners
     }
 
     std::vector<Polygon> CarVehicle::Footprint(const Cfg& c) const { return {collision_box_.Transformed(c)}; }
+
+    std::vector<VisualPart> CarVehicle::VisualParts(const State& s) const
+    {
+        // The car of the ICAPS'17 / JAIR'18 figures: a body 1 high resting on
+        // the wheels, the wheels just outside the body at its corners.
+        constexpr double kBodyHeight = 1.0;
+        const auto&      p           = params_;
+        const double     c = std::cos(s[kTheta]), sn = std::sin(s[kTheta]);
+        const auto       at = [&](const double lx, const double ly) {
+            return std::pair{s[kX] + c * lx - sn * ly, s[kY] + sn * lx + c * ly};
+        };
+        std::vector<VisualPart> parts;
+        parts.push_back({.name   = "body",
+                         .shape  = VisualPart::Shape::kBox,
+                         .x      = s[kX],
+                         .y      = s[kY],
+                         .z      = p.wheel_radius + 0.5 * kBodyHeight,
+                         .yaw    = s[kTheta],
+                         .length = p.body_length,
+                         .width  = p.body_width,
+                         .height = kBodyHeight});
+        const double wx = 0.5 * p.body_length - p.wheel_radius;
+        const double wy = 0.5 * p.body_width + 0.5 * p.wheel_thick;
+        const double steer = s.size() > kSteer ? s[kSteer] : 0.0;
+        for(const auto& [name, lx, ly, turn] : {std::tuple{"wheel_back_left", -wx, wy, 0.0},
+                                                std::tuple{"wheel_back_right", -wx, -wy, 0.0},
+                                                std::tuple{"wheel_front_left", wx, wy, steer},
+                                                std::tuple{"wheel_front_right", wx, -wy, steer}})
+        {
+            const auto [x, y] = at(lx, ly);
+            parts.push_back({.name   = name,
+                             .shape  = VisualPart::Shape::kWheel,
+                             .x      = x,
+                             .y      = y,
+                             .z      = p.wheel_radius,
+                             .yaw    = s[kTheta] + turn,
+                             .length = 2 * p.wheel_radius,
+                             .width  = p.wheel_thick,
+                             .height = 2 * p.wheel_radius});
+        }
+        return parts;
+    }
 
     double CarVehicle::ClearanceAt(const Cfg& c) const { return scene_->Distance(collision_box_.Transformed(c)); }
 }

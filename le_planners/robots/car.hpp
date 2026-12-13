@@ -66,6 +66,8 @@ namespace le_planners
         [[nodiscard]] double DistanceCfg(const Cfg& a, const Cfg& b) const override;
         [[nodiscard]] std::vector<Polygon> Footprint(const Cfg& c) const override;
         [[nodiscard]] std::string TypeName() const override { return "car"; }
+        /// Body box on four wheels; the front wheels turn with the steering angle.
+        [[nodiscard]] std::vector<VisualPart> VisualParts(const State& s) const override;
 
         /// Clearance of the projected footprint at `c`.
         [[nodiscard]] double ClearanceAt(const Cfg& c) const;

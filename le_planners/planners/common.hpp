@@ -13,6 +13,7 @@
 #include "le_planners/proto/search.pb.h"
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -49,7 +50,9 @@ namespace le_planners::planners
     /// Points every vehicle's metrics sink at the context's metrics.
     void WireMetrics(PlanningProblem& p, PlannerContext& ctx);
 
-    /// Fills seconds/metrics/status and notifies the listeners.
+    /// Fills seconds/metrics/status and notifies the listeners. `extra` fills
+    /// the planner's own fields (tracks, robot shapes) before they are notified.
     PlannerResult Finish(const std::string& name, PlanStatus status, algo::TeamSolution solution, PlanningProblem& p,
-                         PlannerContext& ctx, std::chrono::steady_clock::time_point start);
+                         PlannerContext& ctx, std::chrono::steady_clock::time_point start,
+                         const std::function<void(PlannerResult&)>& extra = {});
 }

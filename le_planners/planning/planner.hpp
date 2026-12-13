@@ -41,6 +41,10 @@ namespace le_planners
         algo::TeamSolution     solution;  // one trajectory per robot
         algo::MultiAgentPaths  discrete_paths;  // discrete planners
         std::vector<Track>     tracks;
+        /// Display only (not in the fingerprint): the shape of each robot that has
+        /// no Vehicle (TAMP), in its local frame. Robots with a Vehicle are drawn
+        /// from Vehicle::VisualParts.
+        std::vector<std::vector<Polygon>> robot_shapes;
         double                 seconds = 0;
         algo::Metrics          metrics;
     };

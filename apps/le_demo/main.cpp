@@ -50,6 +50,8 @@ DEFINE_string(viz, "none", "Visualisation: none | spawn | connect | save");
 DEFINE_string(viz_addr, "", "Rerun viewer address for --viz=connect (default: $LE_RERUN_ADDR)");
 DEFINE_string(viz_save, "", "Output .rrd file for --viz=save (default: out/<planner>.rrd)");
 DEFINE_int32(viz_tree_batch, 200, "Log tree edges every N vertices");
+DEFINE_double(viz_step_seconds, 0.05,
+              "After planning, play the solution to a live viewer at this many seconds per step (0: at once)");
 DEFINE_string(result, "", "Also write the run's result (le_planners.config.RunResult, text format) to this file (used by le_bench)");
 DEFINE_bool(list, false, "List registered planners, vehicles, abstractions and searches, then exit");
 DEFINE_string(describe, "", "Print the config message of a planner or component (see --list), then exit");
@@ -302,14 +304,15 @@ namespace
         ctx.termination.on_finish = [&stop](const algo::TerminationReport& r) { stop = r; };
         ctx.termination.stop_requested = [] { return g_stop.load(); };
 
-        std::unique_ptr<PlannerListener> viz;
 #ifdef LE_WITH_RERUN
+        std::unique_ptr<viz::Visualizer> viz;
         viz::RerunOptions vo;
-        vo.mode       = FLAGS_viz;
-        vo.address    = FLAGS_viz_addr;
-        vo.save_path  = !FLAGS_viz_save.empty() ? FLAGS_viz_save : "out/" + planner_type + ".rrd";
-        vo.tree_batch = FLAGS_viz_tree_batch;
-        viz           = viz::MakeRerunListener(vo, "le_" + planner_type);
+        vo.mode         = FLAGS_viz;
+        vo.address      = FLAGS_viz_addr;
+        vo.save_path    = !FLAGS_viz_save.empty() ? FLAGS_viz_save : "out/" + planner_type + ".rrd";
+        vo.tree_batch   = FLAGS_viz_tree_batch;
+        vo.step_seconds = FLAGS_viz_step_seconds;
+        viz             = viz::MakeRerunListener(vo, "le_" + planner_type);
 #else
         if(FLAGS_viz != "none")
             LOG(WARNING) << "built without Rerun (--//:with_rerun=false): ignoring --viz=" << FLAGS_viz;
@@ -340,6 +343,16 @@ namespace
             std::cout << "  " << std::left << std::setw(24) << k << v << "\n";
         if(!FLAGS_result.empty())
             WriteResult(FLAGS_result, res, seed, stop);
+#ifdef LE_WITH_RERUN
+        if(viz)
+        {
+            // The robots drive along the solution in the viewer. A Ctrl-C that
+            // stopped the planner must not skip it; a new one does.
+            std::cout << std::flush;
+            g_stop = false;
+            viz->PlaySolution([] { return g_stop.load(); });
+        }
+#endif
         return res.status == PlanStatus::kSolved ? 0 : 2;
     }
 }

@@ -1,19 +1,55 @@
 #include "le_planners/viz/rerun_listener.hpp"
 
+#include <arpa/inet.h>
 #include <glog/logging.h>
+#include <netdb.h>
+#include <netinet/in.h>
 #include <rerun.hpp>
+#include <sys/socket.h>
 
+#include <algorithm>
+#include <array>
+#include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
+#include <iostream>
 #include <map>
 #include <numbers>
+#include <set>
 #include <sstream>
+#include <thread>
+#include <utility>
 
 namespace le_planners::viz
 {
     namespace
     {
+        /// Rerun's connect_tcp takes a numeric "ip:port" and does no name lookup,
+        /// so "host.docker.internal:9876" (the default in Docker) must be resolved
+        /// here. A numeric address is returned unchanged.
+        std::string ResolveAddress(const std::string& address)
+        {
+            const auto colon = address.rfind(':');
+            if(colon == std::string::npos || address.front() == '[')
+                return address;
+            const std::string host = address.substr(0, colon);
+            in_addr           ip{};
+            if(inet_pton(AF_INET, host.c_str(), &ip) == 1)
+                return address;
+            addrinfo  hints{};
+            addrinfo* found = nullptr;
+            hints.ai_family = AF_INET;
+            if(const int rc = getaddrinfo(host.c_str(), nullptr, &hints, &found); rc != 0 || found == nullptr)
+                throw ConfigError("rerun (connect): cannot resolve host '" + host + "' of " + address + ": " +
+                                  gai_strerror(rc));
+            char text[INET_ADDRSTRLEN] = {};
+            inet_ntop(AF_INET, &reinterpret_cast<const sockaddr_in*>(found->ai_addr)->sin_addr, text, sizeof(text));
+            freeaddrinfo(found);
+            return std::string(text) + address.substr(colon);
+        }
+
         rerun::Color Palette(const int i)
         {
             static const rerun::Color kColors[] = {{230, 25, 75},  {60, 180, 75},  {0, 130, 200}, {245, 130, 48},
@@ -21,25 +57,199 @@ namespace le_planners::viz
             return kColors[static_cast<std::size_t>(i) % (sizeof(kColors) / sizeof(kColors[0]))];
         }
 
-        std::vector<rerun::Vec2D> Closed(const Polygon& p)
+        // ---- The look of the papers' figures (ICAPS'17, JAIR'18) and of the
+        // original OpenGL viewer: a slate floor, obstacles extruded 2 high, cars
+        // with a pearl body on red wheels, goals as black discs labelled in yellow.
+        constexpr double kObstacleHeight = 2.0;  // the original: ground top + 2
+        constexpr double kGroundDepth    = 0.5;
+        const rerun::Color kGround{92, 108, 128};
+        const rerun::Color kObstacle{152, 124, 136};
+        const rerun::Color kGoal{25, 25, 25};
+        const rerun::Color kLabel{255, 224, 0};
+        const rerun::Color kBody{240, 228, 228};
+        const rerun::Color kWheel{150, 25, 35};
+        const rerun::Color kHeading{30, 60, 230};
+        const rerun::Color kObject{230, 180, 40};
+        const rerun::Color kRoadmap{40, 90, 200};
+        // Heights of the line overlays, so that they lie on the floor.
+        constexpr float kRoadmapZ = 0.05f, kTreeZ = 0.1f, kPathZ = 0.15f;
+
+        rerun::Position3D P3(const double x, const double y, const double z)
         {
-            std::vector<rerun::Vec2D> pts;
-            for(const auto& v : p.Vertices())
-                pts.emplace_back(static_cast<float>(v[0]), static_cast<float>(v[1]));
-            if(!pts.empty())
-                pts.push_back(pts.front());
+            return {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)};
+        }
+
+        using V3 = std::array<double, 3>;
+
+        /// Flat-shaded triangle mesh.
+        class Mesh
+        {
+        public:
+            /// Adds a convex face (vertices in order around it), turned so that
+            /// its normal points to the side of `outward`.
+            void Face(std::vector<V3> pts, const V3& outward)
+            {
+                if(pts.size() < 3)
+                    return;
+                V3 n = Cross(Sub(pts[1], pts[0]), Sub(pts[2], pts[0]));
+                if(Dot(n, outward) < 0)
+                {
+                    std::reverse(pts.begin(), pts.end());
+                    n = {-n[0], -n[1], -n[2]};
+                }
+                const double len = std::sqrt(Dot(n, n));
+                if(len <= 0)
+                    return;
+                const auto base = static_cast<std::uint32_t>(pos_.size());
+                for(const auto& p : pts)
+                {
+                    pos_.push_back(P3(p[0], p[1], p[2]));
+                    nrm_.emplace_back(static_cast<float>(n[0] / len), static_cast<float>(n[1] / len),
+                                      static_cast<float>(n[2] / len));
+                }
+                for(std::uint32_t i = 1; i + 1 < pts.size(); ++i)
+                    tri_.emplace_back(base, base + i, base + i + 1);
+            }
+
+            /// A polygon (any simple polygon) extruded from z0 to z1.
+            void Prism(std::vector<Point2> poly, const double z0, const double z1, const bool bottom)
+            {
+                if(poly.size() < 3)
+                    return;
+                if(geometry::Polygon(poly).SignedArea() < 0)
+                    std::reverse(poly.begin(), poly.end());
+                for(std::size_t i = 0; i < poly.size(); ++i)
+                {
+                    const auto& a = poly[i];
+                    const auto& b = poly[(i + 1) % poly.size()];
+                    Face({{a[0], a[1], z0}, {b[0], b[1], z0}, {b[0], b[1], z1}, {a[0], a[1], z1}},
+                         {b[1] - a[1], a[0] - b[0], 0});  // right of a->b: outside of a CCW polygon
+                }
+                for(const auto& [i, j, k] : EarClip(poly))
+                {
+                    Face({{poly[i][0], poly[i][1], z1}, {poly[j][0], poly[j][1], z1}, {poly[k][0], poly[k][1], z1}},
+                         {0, 0, 1});
+                    if(bottom)
+                        Face({{poly[i][0], poly[i][1], z0}, {poly[j][0], poly[j][1], z0}, {poly[k][0], poly[k][1], z0}},
+                             {0, 0, -1});
+                }
+            }
+
+            /// A box of the given extents centred on the origin.
+            void Box(const double lx, const double ly, const double lz)
+            {
+                Prism(geometry::Polygon::FromBox(-lx / 2, -ly / 2, lx / 2, ly / 2).Vertices(), -lz / 2, lz / 2, true);
+            }
+
+            /// A wheel: a cylinder of radius r and thickness t along y, centred on the origin.
+            void Wheel(const double r, const double t, const int n = 20)
+            {
+                const auto at = [&](const int i, const double y) {
+                    const double a = 2 * std::numbers::pi * i / n;
+                    return V3{r * std::cos(a), y, r * std::sin(a)};
+                };
+                std::vector<V3> left, right;
+                for(int i = 0; i < n; ++i)
+                {
+                    const V3 mid = at(i, 0), next = at(i + 1, 0);
+                    Face({at(i, -t / 2), at(i + 1, -t / 2), at(i + 1, t / 2), at(i, t / 2)},
+                         {mid[0] + next[0], 0, mid[2] + next[2]});
+                    left.push_back(at(i, -t / 2));
+                    right.push_back(at(i, t / 2));
+                }
+                Face(left, {0, -1, 0});
+                Face(right, {0, 1, 0});
+            }
+
+            [[nodiscard]] bool Empty() const { return tri_.empty(); }
+
+            [[nodiscard]] rerun::Mesh3D Build(const rerun::Color& color) const
+            {
+                return rerun::Mesh3D(pos_)
+                    .with_vertex_normals(nrm_)
+                    .with_triangle_indices(tri_)
+                    .with_albedo_factor(rerun::components::AlbedoFactor(color.rgba));
+            }
+
+        private:
+            static V3     Sub(const V3& a, const V3& b) { return {a[0] - b[0], a[1] - b[1], a[2] - b[2]}; }
+            static double Dot(const V3& a, const V3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
+            static V3     Cross(const V3& a, const V3& b)
+            {
+                return {a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]};
+            }
+
+            /// Triangles of a counter-clockwise simple polygon (ear clipping).
+            static std::vector<std::array<std::size_t, 3>> EarClip(const std::vector<Point2>& p)
+            {
+                const auto cross = [&](const std::size_t a, const std::size_t b, const std::size_t c) {
+                    return (p[b][0] - p[a][0]) * (p[c][1] - p[a][1]) - (p[b][1] - p[a][1]) * (p[c][0] - p[a][0]);
+                };
+                std::vector<std::size_t>                 idx(p.size());
+                std::vector<std::array<std::size_t, 3>> out;
+                for(std::size_t i = 0; i < p.size(); ++i)
+                    idx[i] = i;
+                while(idx.size() > 3)
+                {
+                    bool clipped = false;
+                    for(std::size_t i = 0; i < idx.size() && !clipped; ++i)
+                    {
+                        const std::size_t a = idx[(i + idx.size() - 1) % idx.size()], b = idx[i],
+                                          c = idx[(i + 1) % idx.size()];
+                        if(cross(a, b, c) <= 1e-12)
+                            continue;  // reflex or flat corner
+                        bool inside = false;
+                        for(const std::size_t q : idx)
+                            if(q != a && q != b && q != c && cross(a, b, q) >= 0 && cross(b, c, q) >= 0 &&
+                               cross(c, a, q) >= 0)
+                            {
+                                inside = true;
+                                break;
+                            }
+                        if(inside)
+                            continue;
+                        out.push_back({a, b, c});
+                        idx.erase(idx.begin() + static_cast<std::ptrdiff_t>(i));
+                        clipped = true;
+                    }
+                    if(!clipped)  // degenerate input: close the rest as a fan
+                    {
+                        for(std::size_t i = 1; i + 1 < idx.size(); ++i)
+                            out.push_back({idx[0], idx[i], idx[i + 1]});
+                        return out;
+                    }
+                }
+                out.push_back({idx[0], idx[1], idx[2]});
+                return out;
+            }
+
+            std::vector<rerun::Position3D>                pos_;
+            std::vector<rerun::Vector3D>                  nrm_;
+            std::vector<rerun::components::TriangleIndices> tri_;
+        };
+
+        std::vector<Point2> CirclePoints(const Disc& d, const int n = 40)
+        {
+            std::vector<Point2> pts;
+            for(int i = 0; i < n; ++i)
+            {
+                const double a = 2 * std::numbers::pi * i / n;
+                pts.push_back({d.x + d.radius * std::cos(a), d.y + d.radius * std::sin(a)});
+            }
             return pts;
         }
 
-        std::vector<rerun::Vec2D> Circle(const Disc& d, const int n = 32)
+        /// One polyline. (LineStrips3D({points}) would make each point a strip of its own.)
+        rerun::LineStrips3D OneStrip(std::vector<rerun::Position3D> points)
         {
-            std::vector<rerun::Vec2D> pts;
-            for(int i = 0; i <= n; ++i)
-            {
-                const double a = 2 * std::numbers::pi * i / n;
-                pts.emplace_back(static_cast<float>(d.x + d.radius * std::cos(a)), static_cast<float>(d.y + d.radius * std::sin(a)));
-            }
-            return pts;
+            return rerun::LineStrips3D(std::vector<std::vector<rerun::Position3D>>{std::move(points)});
+        }
+
+        rerun::Transform3D Pose(const double x, const double y, const double z, const double yaw)
+        {
+            return rerun::Transform3D::from_translation_rotation(
+                {static_cast<float>(x), static_cast<float>(y), static_cast<float>(z)},
+                rerun::datatypes::RotationAxisAngle({0, 0, 1}, rerun::datatypes::Angle::radians(static_cast<float>(yaw))));
         }
 
         bool InContainer()
@@ -48,16 +258,16 @@ namespace le_planners::viz
             return std::filesystem::exists("/.dockerenv", ec);
         }
 
-        class RerunListener : public PlannerListener
+        class RerunListener : public Visualizer
         {
         public:
-            RerunListener(const RerunOptions& opt, const std::string& app_id) : rec_(app_id), opt_(opt)
+            RerunListener(const RerunOptions& opt, const std::string& app_id) : rec_(app_id, opt.recording_id), opt_(opt)
             {
                 rerun::Error err;
                 if(opt.mode == "spawn")
                     err = rec_.spawn();
                 else if(opt.mode == "connect")
-                    err = rec_.connect_tcp(opt.address);
+                    err = rec_.connect_tcp(ResolveAddress(opt.address));
                 else if(opt.mode == "save")
                 {
                     std::error_code ec;
@@ -74,57 +284,86 @@ namespace le_planners::viz
 
             void OnScene(const Scene& scene, const std::vector<Vehicle*>& vehicles) override
             {
-                std::vector<std::vector<rerun::Vec2D>> obs, walls, goals;
+                rec_.log_static("world", rerun::ViewCoordinates::RIGHT_HAND_Z_UP);
+                // The floor reaches under the boundary walls, which lie outside the grid.
+                Mesh ground;
+                auto lo = scene.Min(), hi = scene.Max();
+                for(const auto& w : scene.walls)
+                    for(const auto& v : w.Vertices())
+                    {
+                        lo = {std::min(lo[0], v[0]), std::min(lo[1], v[1])};
+                        hi = {std::max(hi[0], v[0]), std::max(hi[1], v[1])};
+                    }
+                ground.Prism(geometry::Polygon::FromBox(lo[0], lo[1], hi[0], hi[1]).Vertices(), -kGroundDepth, 0, true);
+                rec_.log_static("world/scene/ground", ground.Build(kGround));
+
+                Mesh obstacles, walls;
                 for(const auto& p : scene.obstacles)
-                    obs.push_back(Closed(p));
+                    obstacles.Prism(p.Vertices(), 0, kObstacleHeight, false);
                 for(const auto& p : scene.walls)
-                    walls.push_back(Closed(p));
-                for(const auto& g : scene.goals)
-                    goals.push_back(Circle(g));
-                rec_.log_static("world/scene/obstacles", rerun::LineStrips2D(obs).with_colors(rerun::Color(120, 120, 120)));
-                rec_.log_static("world/scene/walls", rerun::LineStrips2D(walls).with_colors(rerun::Color(80, 80, 80)));
-                std::vector<rerun::Color> gc;
-                for(std::size_t i = 0; i < goals.size(); ++i)
-                    gc.push_back(Palette(static_cast<int>(i)));
-                rec_.log_static("world/scene/goals", rerun::LineStrips2D(goals).with_colors(gc));
+                    walls.Prism(p.Vertices(), 0, kObstacleHeight, false);
+                if(!obstacles.Empty())
+                    rec_.log_static("world/scene/obstacles", obstacles.Build(kObstacle));
+                if(!walls.Empty())
+                    rec_.log_static("world/scene/walls", walls.Build(kObstacle));
+
+                Mesh                            goals;
+                std::vector<rerun::Position3D> at;
+                std::vector<rerun::Text>       names;
+                for(std::size_t i = 0; i < scene.goals.size(); ++i)
+                {
+                    const auto& g = scene.goals[i];
+                    goals.Prism(CirclePoints(g), 0.01, 0.06, false);
+                    at.push_back(P3(g.x, g.y, 0.4));
+                    names.emplace_back("G" + std::to_string(i));
+                }
+                if(!goals.Empty())
+                {
+                    rec_.log_static("world/scene/goals", goals.Build(kGoal));
+                    rec_.log_static("world/scene/goals/labels",
+                                    rerun::Points3D(at).with_labels(names).with_colors(kLabel).with_radii(0.05f).with_show_labels(true));
+                }
+
+                // The robots at their starts: on both timelines, at time 0.
+                rec_.set_time_sequence("frame", 0);
+                rec_.set_time_sequence("step", 0);
                 for(std::size_t r = 0; r < scene.starts.size(); ++r)
                 {
-                    std::vector<std::vector<rerun::Vec2D>> body;
+                    const auto& c = scene.starts[r];
                     if(r < vehicles.size() && vehicles[r])
-                        for(const auto& p : vehicles[r]->Footprint(scene.starts[r]))
-                            body.push_back(Closed(p));
-                    else
-                        body.push_back(Circle({scene.starts[r][0], scene.starts[r][1], 0.5}));
-                    rec_.log_static("world/scene/starts/robot_" + std::to_string(r),
-                                    rerun::LineStrips2D(body).with_colors(Palette(static_cast<int>(r))));
+                    {
+                        State s = vehicles[r]->GetState();
+                        s[0] = c[0], s[1] = c[1], s[2] = c[2];
+                        LogParts(static_cast<int>(r), vehicles[r]->VisualParts(s));
+                    }
                 }
+                rec_.reset_time();
             }
 
             void OnRoadmap(const algo::Roadmap& rm, const std::string& kind) override
             {
-                std::vector<std::vector<rerun::Vec2D>> edges;
-                std::vector<rerun::Vec2D>              nodes;
+                std::vector<std::vector<rerun::Position3D>> edges;
+                std::vector<rerun::Position3D>              nodes;
                 for(int i = 0; i < rm.NumRegions(); ++i)
                 {
                     const auto& r = rm.regions[static_cast<std::size_t>(i)];
-                    nodes.emplace_back(static_cast<float>(r.center[0]), static_cast<float>(r.center[1]));
+                    nodes.push_back(P3(r.center[0], r.center[1], kRoadmapZ));
                     for(const int k : r.neighbors)
                         if(k > i)
                         {
                             const auto& c = rm.regions[static_cast<std::size_t>(k)].center;
-                            edges.push_back({{static_cast<float>(r.center[0]), static_cast<float>(r.center[1])},
-                                             {static_cast<float>(c[0]), static_cast<float>(c[1])}});
+                            edges.push_back({P3(r.center[0], r.center[1], kRoadmapZ), P3(c[0], c[1], kRoadmapZ)});
                         }
                 }
-                rec_.log_static("world/abstraction/edges", rerun::LineStrips2D(edges).with_colors(rerun::Color(200, 200, 120)));
-                rec_.log_static("world/abstraction/nodes", rerun::Points2D(nodes).with_radii(0.15f));
+                rec_.log_static("world/abstraction/edges", rerun::LineStrips3D(edges).with_colors(kRoadmap).with_radii(0.04f));
+                rec_.log_static("world/abstraction/nodes", rerun::Points3D(nodes).with_colors(kRoadmap).with_radii(0.15f));
                 rec_.log_static("world/abstraction", rerun::TextDocument(kind + " roadmap: " + std::to_string(rm.NumRegions()) + " regions"));
             }
 
             void OnTreeEdge(const int robot, const Point2& a, const Point2& b) override
             {
                 auto& buf = edges_[robot];
-                buf.push_back({{static_cast<float>(a[0]), static_cast<float>(a[1])}, {static_cast<float>(b[0]), static_cast<float>(b[1])}});
+                buf.push_back({P3(a[0], a[1], kTreeZ), P3(b[0], b[1], kTreeZ)});
                 if(static_cast<int>(buf.size()) >= opt_.tree_batch)
                     Flush(robot);
             }
@@ -133,83 +372,169 @@ namespace le_planners::viz
             {
                 for(std::size_t r = 0; r < paths.size(); ++r)
                 {
-                    std::vector<rerun::Vec2D> strip;
+                    std::vector<rerun::Position3D> strip;
                     for(const int region : paths[r])
                     {
                         const auto& c = rm.regions[static_cast<std::size_t>(region)].center;
-                        strip.emplace_back(static_cast<float>(c[0]), static_cast<float>(c[1]));
+                        strip.push_back(P3(c[0], c[1], kPathZ));
                     }
                     rec_.log_static("world/planner/discrete/robot_" + std::to_string(r),
-                                    rerun::LineStrips2D({strip}).with_colors(Palette(static_cast<int>(r))));
+                                    OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.1f));
                 }
             }
 
             void OnFinish(const PlannerResult& res, const std::vector<Vehicle*>& vehicles) override
             {
                 FlushAll();
+                rec_.reset_time();
                 std::ostringstream summary;
                 summary << res.planner << ": " << ToString(res.status) << " in " << res.seconds << " s\n";
                 for(const auto& [k, v] : res.metrics.values)
                     summary << k << " = " << v << "\n";
                 rec_.log_static("metrics/summary", rerun::TextDocument(summary.str()));
 
-                // Static path of every robot, then an animation on the "step" timeline.
+                // Static path of every robot; PlaySolution animates them.
                 std::size_t steps = 0;
                 for(std::size_t r = 0; r < res.solution.robots.size(); ++r)
                 {
-                    const auto&               t = res.solution.robots[r];
-                    std::vector<rerun::Vec2D> strip;
+                    const auto&                    t = res.solution.robots[r];
+                    std::vector<rerun::Position3D> strip;
                     for(const auto& c : t.cfgs)
-                        strip.emplace_back(static_cast<float>(c[0]), static_cast<float>(c[1]));
+                        strip.push_back(P3(c[0], c[1], kPathZ));
                     rec_.log_static("world/solution/robot_" + std::to_string(r) + "/path",
-                                    rerun::LineStrips2D({strip}).with_colors(Palette(static_cast<int>(r))).with_radii(0.08f));
+                                    OneStrip(std::move(strip)).with_colors(Palette(static_cast<int>(r))).with_radii(0.15f));
                     steps = std::max(steps, t.cfgs.size());
                 }
-                for(std::size_t i = 0; i < steps; ++i)
+                result_   = res;
+                vehicles_ = vehicles;
+                steps_    = steps;
+            }
+
+            void PlaySolution(const std::function<bool()>& stop) override
+            {
+                if(steps_ == 0)
+                    return;
+                const bool live   = opt_.mode != "save" && opt_.step_seconds > 0;
+                const auto period = std::chrono::duration_cast<std::chrono::steady_clock::duration>(
+                    std::chrono::duration<double>(opt_.step_seconds));
+                if(live)
+                    std::cout << "\nplaying the solution (" << steps_ << " steps, "
+                              << static_cast<int>(static_cast<double>(steps_) * opt_.step_seconds) << " s)"
+                              << (opt_.page.empty() ? std::string(" in the viewer") : " at " + opt_.page)
+                              << "\nCtrl-C skips to the end." << std::endl;
+                auto next    = std::chrono::steady_clock::now();
+                bool skipped = false;
+                for(std::size_t i = 0; i < steps_; ++i)
                 {
+                    rec_.set_time_sequence("frame", batch_ + static_cast<int64_t>(i));
                     rec_.set_time_sequence("step", static_cast<int64_t>(i));
-                    for(std::size_t r = 0; r < res.solution.robots.size(); ++r)
+                    LogStep(i);
+                    if(live && !skipped)
                     {
-                        const auto& t = res.solution.robots[r];
-                        if(t.cfgs.empty())
-                            continue;
-                        const std::size_t k = std::min(i, t.cfgs.size() - 1);
-                        std::vector<std::vector<rerun::Vec2D>> body;
-                        if(r < vehicles.size() && vehicles[r])
-                            for(const auto& p : vehicles[r]->FootprintOfState(t.states[k]))
-                                body.push_back(Closed(p));
+                        if(stop())
+                            skipped = true;  // the rest at once: the recording stays complete
                         else
-                        {
-                            const auto& c = t.cfgs[k];
-                            body.push_back(Circle({c[0], c[1], 1.0}, 16));
-                            body.push_back({{static_cast<float>(c[0]), static_cast<float>(c[1])},
-                                            {static_cast<float>(c[0] + 2 * std::cos(c[2])), static_cast<float>(c[1] + 2 * std::sin(c[2]))}});
-                        }
-                        rec_.log("world/robots/robot_" + std::to_string(r) + "/body",
-                                 rerun::LineStrips2D(body).with_colors(Palette(static_cast<int>(r))).with_radii(0.1f));
-                    }
-                    for(const auto& track : res.tracks)
-                    {
-                        if(track.cfgs.empty())
-                            continue;
-                        const auto& c = track.cfgs[std::min(i, track.cfgs.size() - 1)];
-                        std::vector<std::vector<rerun::Vec2D>> body;
-                        for(const auto& p : track.shape)
-                            body.push_back(Closed(p.Transformed(c)));
-                        rec_.log("world/objects/" + track.name + "/body", rerun::LineStrips2D(body).with_colors(rerun::Color(255, 200, 0)));
+                            std::this_thread::sleep_until(next += period);
                     }
                 }
+                rec_.reset_time();
+                rec_.flush_blocking();
             }
 
         private:
+            /// Poses of every robot and object at solution step `i`.
+            void LogStep(const std::size_t i)
+            {
+                const auto& res      = result_;
+                const auto& vehicles = vehicles_;
+                for(std::size_t r = 0; r < res.solution.robots.size(); ++r)
+                {
+                    const auto& t = res.solution.robots[r];
+                    if(t.cfgs.empty())
+                        continue;
+                    const std::size_t k = std::min(i, t.cfgs.size() - 1);
+                    const auto&       c = t.cfgs[k];
+                    if(r < vehicles.size() && vehicles[r])
+                    {
+                        State s = k < t.states.size() ? t.states[k] : vehicles[r]->GetState();
+                        if(k >= t.states.size())
+                            s[0] = c[0], s[1] = c[1], s[2] = c[2];
+                        LogParts(static_cast<int>(r), vehicles[r]->VisualParts(s));
+                    }
+                    else
+                        LogShape(static_cast<int>(r), r < res.robot_shapes.size() ? res.robot_shapes[r] : std::vector<Polygon>{}, c);
+                }
+                for(const auto& track : res.tracks)
+                {
+                    if(track.cfgs.empty())
+                        continue;
+                    const auto&       c    = track.cfgs[std::min(i, track.cfgs.size() - 1)];
+                    const std::string path = "world/objects/" + track.name;
+                    if(logged_.insert(path).second)
+                    {
+                        Mesh m;
+                        for(const auto& p : track.shape)
+                            m.Prism(p.Vertices(), 0, 1.0, true);
+                        rec_.log_static(path, m.Build(kObject));
+                    }
+                    rec_.log(path, Pose(c[0], c[1], 0, c[2]));
+                }
+            }
+
+            /// Places the parts of robot `r` at the current time. A part's mesh is
+            /// logged once, in its own frame; then only its pose changes.
+            void LogParts(const int r, const std::vector<VisualPart>& parts)
+            {
+                const std::string robot = "world/robots/robot_" + std::to_string(r);
+                for(std::size_t i = 0; i < parts.size(); ++i)
+                {
+                    const auto&       p    = parts[i];
+                    const std::string path = robot + "/" + p.name;
+                    if(logged_.insert(path).second)
+                    {
+                        Mesh m;
+                        if(p.shape == VisualPart::Shape::kWheel)
+                            m.Wheel(p.length / 2, p.width);
+                        else
+                            m.Box(p.length, p.width, p.height);
+                        rec_.log_static(path, m.Build(p.shape == VisualPart::Shape::kWheel ? kWheel : kBody));
+                        if(i == 0)  // the first part carries the heading arrow and the robot's number
+                        {
+                            const float top = static_cast<float>(p.height / 2);
+                            rec_.log_static(path + "/heading",
+                                            rerun::Arrows3D::from_vectors({{static_cast<float>(p.length / 2), 0, 0}})
+                                                .with_origins({{0, 0, top + 0.05f}})
+                                                .with_colors(kHeading)
+                                                .with_radii(0.08f));
+                            rec_.log_static(path + "/label", rerun::Points3D({{0, 0, top + 0.6f}})
+                                                                 .with_labels({std::to_string(r)})
+                                                                 .with_colors(Palette(r))
+                                                                 .with_radii(0.05f)
+                                                                 .with_show_labels(true));
+                        }
+                    }
+                    rec_.log(path, Pose(p.x, p.y, p.z, p.yaw));
+                }
+            }
+
+            /// A robot without a Vehicle: its shape (local frame) as boxes on wheels, placed at `c`.
+            void LogShape(const int r, std::vector<Polygon> shape, const Cfg& c)
+            {
+                if(shape.empty())
+                    shape.push_back(Polygon::FromBox(-1, -0.5, 1, 0.5));
+                for(auto& p : shape)
+                    p = p.Transformed(c);
+                LogParts(r, BoxesOnWheels(shape, c[2]));
+            }
+
             void Flush(const int robot)
             {
                 auto& buf = edges_[robot];
                 if(buf.empty())
                     return;
-                rec_.set_time_sequence("expansion", batch_);
+                rec_.set_time_sequence("frame", batch_);
                 rec_.log("world/planner/tree/robot_" + std::to_string(robot) + "/batch_" + std::to_string(batch_),
-                         rerun::LineStrips2D(buf).with_colors(Palette(robot)).with_radii(0.03f));
+                         rerun::LineStrips3D(buf).with_colors(Palette(robot)).with_radii(0.03f));
                 ++batch_;
                 buf.clear();
             }
@@ -221,12 +546,16 @@ namespace le_planners::viz
 
             rerun::RecordingStream                                       rec_;
             RerunOptions                                                 opt_;
-            std::map<int, std::vector<std::vector<rerun::Vec2D>>>        edges_;
+            std::map<int, std::vector<std::vector<rerun::Position3D>>>   edges_;
+            std::set<std::string>                                        logged_;  // entities whose mesh is logged
+            PlannerResult                                                result_;  // what PlaySolution plays
+            std::vector<Vehicle*>                                        vehicles_;
+            std::size_t                                                  steps_ = 0;
             int64_t                                                      batch_ = 0;
         };
     }
 
-    std::unique_ptr<PlannerListener> MakeRerunListener(const RerunOptions& in, const std::string& app_id)
+    std::unique_ptr<Visualizer> MakeRerunListener(const RerunOptions& in, const std::string& app_id)
     {
         RerunOptions opt = in;
         if(opt.mode.empty() || opt.mode == "none")
@@ -241,6 +570,15 @@ namespace le_planners::viz
             const char* env = std::getenv("LE_RERUN_ADDR");
             opt.address     = env ? env : "127.0.0.1:9876";
         }
-        return std::make_unique<RerunListener>(opt, app_id);
+        const auto from_env = [](std::string& value, const char* name) {
+            if(const char* env = std::getenv(name); value.empty() && env)
+                value = env;
+        };
+        from_env(opt.recording_id, "LE_RERUN_RECORDING_ID");
+        from_env(opt.page, "LE_VIZ_PAGE");
+        std::string app = app_id;
+        if(const char* env = std::getenv("LE_RERUN_APP_ID"); env && *env)
+            app = env;
+        return std::make_unique<RerunListener>(opt, app);
     }
 }

@@ -64,7 +64,8 @@ namespace le_planners::planners
     }
 
     PlannerResult Finish(const std::string& name, const PlanStatus status, algo::TeamSolution solution,
-                         PlanningProblem& p, PlannerContext& ctx, const std::chrono::steady_clock::time_point start)
+                         PlanningProblem& p, PlannerContext& ctx, const std::chrono::steady_clock::time_point start,
+                         const std::function<void(PlannerResult&)>& extra)
     {
         PlannerResult r;
         r.planner  = name;
@@ -76,6 +77,8 @@ namespace le_planners::planners
         if(status == PlanStatus::kSolved)
             ctx.metrics.Set("AvgPathLength", r.solution.AveragePathLength());
         r.metrics = ctx.metrics;
+        if(extra)
+            extra(r);
         if(!ctx.listeners.Empty())
             ctx.listeners.OnFinish(r, p.VehiclePointers());
         return r;

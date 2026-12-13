@@ -2,6 +2,7 @@
 #include "le_planners/planners/common.hpp"
 #include "le_planners/proto/planners/tamp.pb.h"
 #include "le_planners/tamp/tamp_planner.hpp"
+#include "le_planners/tamp/tamp_robot.hpp"
 
 #include <glog/logging.h>
 
@@ -59,9 +60,12 @@ namespace le_planners::planners
                 for(std::size_t i = 0; i < prob.objects.size(); ++i)
                     tracks[i].cfgs.push_back(planner.ObjectPose(step.state, static_cast<int>(i), step.attached));
             }
-            auto r   = Finish("tamp_" + mode_, status, std::move(sol), p, ctx, start);
-            r.tracks = std::move(tracks);
-            return r;
+            return Finish("tamp_" + mode_, status, std::move(sol), p, ctx, start,
+                          [&tracks](PlannerResult& r)
+                          {
+                              r.tracks = std::move(tracks);
+                              r.robot_shapes.push_back({tamp::TampRobot().BoxNoAttachment()});
+                          });
         }
 
     private:

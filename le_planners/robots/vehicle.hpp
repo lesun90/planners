@@ -19,6 +19,31 @@ namespace le_planners
     using algo::Rng;
     using algo::State;
 
+    /// A solid piece of a vehicle, for display only: a box (body, trailer link)
+    /// or a wheel (a cylinder whose axis is the part's local y axis), placed in
+    /// the world. 3-D viewers draw a vehicle as its parts.
+    struct VisualPart
+    {
+        enum class Shape
+        {
+            kBox,
+            kWheel
+        };
+        std::string name;  ///< the same piece has the same name in every state
+        Shape       shape  = Shape::kBox;
+        double      x      = 0;  ///< centre
+        double      y      = 0;
+        double      z      = 0;
+        double      yaw    = 0;  ///< rotation about the vertical axis
+        double      length = 0;  ///< extent along the local x axis (wheel: diameter)
+        double      width  = 0;  ///< extent along the local y axis (wheel: thickness)
+        double      height = 0;  ///< extent along z (wheel: diameter)
+    };
+
+    /// Each polygon (placed in the world) as a box on four wheels, inside the
+    /// polygon and aligned with its longest edge, which points along `heading`.
+    [[nodiscard]] std::vector<VisualPart> BoxesOnWheels(const std::vector<Polygon>& footprint, double heading);
+
     class Vehicle
     {
     public:
@@ -46,6 +71,8 @@ namespace le_planners
         /// Body polygons for a full state (articulated robots override).
         [[nodiscard]] virtual std::vector<Polygon> FootprintOfState(const State& s) const;
         [[nodiscard]] virtual std::string TypeName() const = 0;
+        /// The vehicle's look in state `s`. Default: BoxesOnWheels of FootprintOfState.
+        [[nodiscard]] virtual std::vector<VisualPart> VisualParts(const State& s) const;
 
         /// Optional metrics sink (SimulateTime etc.).
         algo::Metrics* metrics = nullptr;
