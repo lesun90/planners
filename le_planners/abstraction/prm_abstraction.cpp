@@ -66,6 +66,7 @@ namespace le_planners
             cfgs_.clear();
             attempts_.clear();
             dset_    = algo::DisjointSet{};
+            nn_      = algo::NearestNeighbors(nn_options_);
             connect_ = 0;
             min_connect_ = opt_.min_edge();
             max_connect_ = opt_.max_edge();
@@ -150,7 +151,9 @@ namespace le_planners
             cfgs_.push_back(c);
             attempts_.emplace_back();
             dset_.Make();
-            return rm_.NumRegions() - 1;
+            const int id = rm_.NumRegions() - 1;
+            nn_.Add(id, [this](const int a, const int b) { return algo::PointDistance(Center(a), Center(b)); });
+            return id;
         }
 
         [[nodiscard]] int Nearest(const Point2& p) const
@@ -278,20 +281,19 @@ namespace le_planners
                 AddNode(c);
         }
 
+        [[nodiscard]] const Point2& Center(const int i) const { return rm_.regions[static_cast<std::size_t>(i)].center; }
+
         /// Connect every node added since the last call to
-        /// its k nearest neighbours.
+        /// its k nearest neighbours. The index holds every node (AddNode adds to
+        /// it), as in the original: rebuilding it on each call made the build
+        /// quadratic in the number of nodes.
         void ConnectNew(const int k)
         {
-            const auto center = [this](const int i) { return rm_.regions[static_cast<std::size_t>(i)].center; };
-            algo::NearestNeighbors nn(nn_options_);
-            for(int i = 0; i < rm_.NumRegions(); ++i)
-                nn.Add(i, [&](const int a, const int b) { return algo::PointDistance(center(a), center(b)); });
             for(; connect_ < rm_.NumRegions(); ++connect_)
             {
-                const Point2 p = rm_.regions[static_cast<std::size_t>(connect_)].center;
-                const auto   near = nn.KNearest(
-                    [&](const int j) { return algo::PointDistance(p, rm_.regions[static_cast<std::size_t>(j)].center); },
-                    static_cast<std::size_t>(k), connect_);
+                const Point2 p    = Center(connect_);
+                const auto   near = nn_.KNearest([&](const int j) { return algo::PointDistance(p, Center(j)); },
+                                                 static_cast<std::size_t>(k), connect_);
                 for(const int j : near)
                     TryEdge(connect_, j);
             }
@@ -341,6 +343,7 @@ namespace le_planners
         std::vector<Cfg>              cfgs_;
         std::vector<std::set<int>>    attempts_;
         algo::DisjointSet             dset_;
+        algo::NearestNeighbors        nn_;
         std::vector<bool>             has_sample_, visited_;
         std::vector<int>              starts_, goals_;
         int                           connect_     = 0;
