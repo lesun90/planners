@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Viewer gateway: one web address for every live `./le run --viz`.
+"""Viewer gateway: one web address for every `./le run --viz`.
 
-  http://localhost:9090/                  the runs that are alive, with links
+  http://localhost:9090/                  the open runs and the saved runs (out/runs/)
   http://localhost:9090/<name>/           run <name>: a control bar over its Rerun viewer
   http://localhost:9090/<name>/viewer/    the Rerun web viewer alone
   http://localhost:9090/<name>/control    GET: the planner's state; POST ?cmd=pause|step&n=N|continue|stop
@@ -13,7 +13,11 @@ page and /<name>/ws to its data stream, and /<name>/control to le_demo's control
 socket. A run whose launcher has exited is dropped and its viewer stopped, so a
 link lives exactly as long as its run's command.
 
-Standard library only. Runs in the `workspace` service (docker/compose.yaml).
+The Open buttons (a saved run) start le_launch.py here. Nobody holds Ctrl-C for those: such a run ends when no browser has had its
+page open for IDLE seconds.
+
+Standard library only. Runs in the `workspace` service (docker/compose.yaml),
+in the checkout (/workspace).
 """
 
 import argparse
@@ -23,12 +27,21 @@ import json
 import os
 import re
 import signal
+import subprocess
 import time
+import uuid
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 
 RUNS = Path(os.environ.get("LE_VIZ_RUNS", "/tmp/le_viz/runs"))
+LOGS = RUNS.parent / "logs"
+SAVED = Path("out/runs")
 NAME = re.compile(r"^[A-Za-z0-9_.-]+$")
+IDLE = 600  # seconds without a browser before a run started here is stopped
+
+SPAWNED = {}  # token -> subprocess.Popen: the runs this gateway started
+VIEWERS = {}  # run name -> open WebSocket connections
+LAST_SEEN = {}  # run name -> when its last WebSocket closed (or the run started)
 
 # The viewer page loads web fonts from Google. Strip them: the page then makes no
 # request outside this machine and works offline. (Its analytics script loads
@@ -72,11 +85,72 @@ def live_runs() -> dict:
     return runs
 
 
+def reap_idle():
+    """Stops the runs this gateway started that no browser has shown for IDLE seconds."""
+    runs = {r.get("token"): r for r in live_runs().values()}
+    now = time.time()
+    for token, proc in list(SPAWNED.items()):
+        if proc.poll() is not None:
+            SPAWNED.pop(token)
+            continue
+        run = runs.get(token)
+        if run is None:
+            continue  # still building, or failed (then it ends by itself)
+        name = run["name"]
+        LAST_SEEN.setdefault(name, now)
+        if VIEWERS.get(name, 0) == 0 and now - LAST_SEEN[name] > IDLE:
+            proc.terminate()  # le_launch.py: like Ctrl-C, it closes the viewer and the link
+
+
 async def sweep():
     """Stops the viewers of runs that were killed, even if nobody visits."""
     while True:
         live_runs()
+        reap_idle()
         await asyncio.sleep(2)
+
+
+def spawn(args: list) -> str:
+    """Starts `le_launch.py ARGS` in the background; returns its token (see spawn_state)."""
+    token = "gw-" + uuid.uuid4().hex[:12]
+    LOGS.mkdir(parents=True, exist_ok=True)
+    log = (LOGS / f"{token}.log").open("w")
+    SPAWNED[token] = subprocess.Popen(["python3", "scripts/le_launch.py", *args[:1], "--token", token, *args[1:]],
+                                      stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT,
+                                      start_new_session=True)
+    return token
+
+
+def spawn_state(token: str) -> dict:
+    """{"url": "/<name>/"} once the run is open; {"error": ...} if it ended; else {"state": ...}."""
+    for r in live_runs().values():
+        if r.get("token") == token:
+            return {"url": f"/{quote(r['name'])}/"}
+    log = LOGS / f"{token}.log"
+    text = log.read_text(errors="replace") if log.is_file() else ""
+    proc = SPAWNED.get(token)
+    if proc is None or proc.poll() is not None:
+        return {"error": text[-3000:] or "the run ended"}
+    last = [l for l in text.splitlines() if l.strip()]
+    return {"state": last[-1][-200:] if last else "starting"}
+
+
+def saved_runs() -> list:
+    """The saved runs (out/runs/*), the newest first, with their result."""
+    out = []
+    for d in SAVED.glob("*") if SAVED.is_dir() else []:
+        if not (d / "config.conf").is_file():
+            continue
+        r = {"name": d.name, "time": d.stat().st_mtime, "recording": (d / "recording.rrd").is_file()}
+        if (d / "result.txt").is_file():
+            for line in (d / "result.txt").read_text().splitlines():
+                m = re.match(r'^(\w+): "?([^"]*)"?$', line.strip())
+                if m and m.group(1) in ("status", "seconds", "iterations", "planner"):
+                    r[m.group(1)] = m.group(2)
+        if (d / "command.txt").is_file():
+            r["command"] = (d / "command.txt").read_text().strip()
+        out.append(r)
+    return sorted(out, key=lambda r: -r["time"])
 
 
 # ----------------------------------------------------------------- pages ----
@@ -87,6 +161,8 @@ PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{title}</title
  h1 {{ font-size: 1.3rem; }} a {{ color: #0b63ce; }} code {{ background: #f2f2f4; padding: .1rem .3rem; border-radius: 3px; }}
  table {{ border-collapse: collapse; width: 100%; }} td, th {{ text-align: left; padding: .45rem .6rem; border-bottom: 1px solid #e5e5ea; }}
  th {{ font-weight: 600; color: #6e6e73; font-size: .85rem; }} .muted {{ color: #6e6e73; }}
+ h2 {{ font-size: 1.05rem; margin-top: 2rem; }} .num {{ text-align: right; font-variant-numeric: tabular-nums; }}
+ body {{ max-width: 72rem; }} button {{ font: inherit; padding: .15rem .7rem; cursor: pointer; }}
 </style></head><body>{body}</body></html>"""
 
 
@@ -97,18 +173,50 @@ def page(title: str, body: str, refresh: bool = False) -> bytes:
 
 def index_page() -> bytes:
     runs = sorted(live_runs().values(), key=lambda r: r["started"])
+    body = '<h1>le_planners</h1><h2>Open runs</h2>'
     if not runs:
-        body = ('<h1>le_planners viewer</h1><p class="muted">No run is open. Start one with '
-                "<code>./le run configs/coop.conf --viz</code>.</p>")
+        body += ('<p class="muted">No run is open. Start one with <code>./le run configs/coop.conf --viz</code>, '
+                 'or open a saved run below.</p>')
     else:
         rows = "".join(
             f'<tr><td><a href="/{quote(r["name"])}/">{html.escape(r["name"])}</a></td>'
             f'<td><code>{html.escape(r.get("title", ""))}</code></td>'
             f'<td class="muted">{time.strftime("%H:%M:%S", time.localtime(r["started"]))}</td></tr>'
             for r in runs)
-        body = ("<h1>le_planners viewer</h1><table><tr><th>Run</th><th>Command</th><th>Started</th></tr>"
-                f"{rows}</table><p class=\"muted\">A link lives until its command ends (Ctrl-C).</p>")
-    return page("le_planners viewer", body, refresh=True)
+        body += ("<table><tr><th>Run</th><th>Command</th><th>Started</th></tr>"
+                 f"{rows}</table><p class=\"muted\">A link lives until its command ends (Ctrl-C).</p>")
+    saved = saved_runs()
+    body += "<h2>Saved runs</h2>"
+    if not saved:
+        body += '<p class="muted">No saved run. Every <code>./le run</code> saves one in <code>out/runs/</code>.</p>'
+    else:
+        rows = "".join(
+            f'<tr><td>{html.escape(r["name"])}</td><td>{html.escape(r.get("status", "unfinished"))}</td>'
+            f'<td class="num">{float(r.get("seconds", 0)):.2f}</td><td class="num">{html.escape(r.get("iterations", ""))}</td>'
+            f'<td><code>{html.escape(r.get("command", ""))}</code></td>'
+            f'<td class="muted">{time.strftime("%m-%d %H:%M", time.localtime(r["time"]))}</td>'
+            + (f'<td><button onclick="openRun(this, {html.escape(json.dumps(r["name"]))})">Open</button></td>'
+               if r["recording"] else '<td class="muted" title="run it with --viz to record it">no recording</td>')
+            + "</tr>" for r in saved)
+        body += ("<table><tr><th>Run</th><th>Status</th><th>Seconds</th><th>Iterations</th><th>Command</th>"
+                 f"<th>When</th><th></th></tr>{rows}</table>"
+                 '<p class="muted">Run one again, exactly: <code>./le again NAME</code>.</p>')
+    body += """<script>
+let busy = false;
+setTimeout(function reload() { if (!busy) location.reload(); else setTimeout(reload, 3000); }, 3000);
+async function openRun(button, name) {
+  busy = true; button.disabled = true; button.textContent = "Opening...";
+  const r = await (await fetch("/api/open?run=" + encodeURIComponent(name), {method: "POST"})).json();
+  if (r.error) { alert(r.error); busy = false; button.disabled = false; button.textContent = "Open"; return; }
+  for (;;) {
+    const s = await (await fetch("/api/spawn?token=" + r.token)).json();
+    if (s.url) { location.href = s.url; return; }
+    if (s.error) { alert(s.error); busy = false; button.disabled = false; button.textContent = "Open"; return; }
+    await new Promise(ok => setTimeout(ok, 500));
+  }
+}
+</script>"""
+    return page("le_planners", body)
 
 
 RUN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{name}</title>
@@ -256,9 +364,10 @@ async def pipe(reader, writer):
         writer.close()
 
 
-async def proxy_websocket(reader, writer, port: int, head_lines: list):
+async def proxy_websocket(reader, writer, port: int, head_lines: list, name: str):
     """Hands the browser's WebSocket upgrade to the run's viewer, then copies bytes both ways."""
     r, w = await asyncio.open_connection("127.0.0.1", port)
+    VIEWERS[name] = VIEWERS.get(name, 0) + 1
     method, _, version = head_lines[0].split(" ", 2)
     lines = [f"{method} / {version}"]
     for l in head_lines[1:]:
@@ -267,9 +376,13 @@ async def proxy_websocket(reader, writer, port: int, head_lines: list):
         elif l.lower().startswith("origin:"):
             continue
         lines.append(l)
-    w.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
-    await w.drain()
-    await asyncio.gather(pipe(r, writer), pipe(reader, w))
+    try:
+        w.write(("\r\n".join(lines) + "\r\n\r\n").encode("latin-1"))
+        await w.drain()
+        await asyncio.gather(pipe(r, writer), pipe(reader, w))
+    finally:
+        VIEWERS[name] -= 1
+        LAST_SEEN[name] = time.time()
 
 
 async def handle(reader, writer):
@@ -284,13 +397,24 @@ async def handle(reader, writer):
             return await respond(writer, "200 OK", index_page())
         if path == "/api/runs":
             return await respond(writer, "200 OK", json.dumps(list(live_runs().values())).encode(), "application/json")
+        if path == "/api/saved":
+            return await respond(writer, "200 OK", json.dumps(saved_runs()).encode(), "application/json")
+        if path == "/api/open" and method == "POST":
+            name = query.get("run", [""])[0]
+            rrd = SAVED / name / "recording.rrd"
+            out = {"token": spawn(["view", "--name", name, str(rrd)])} if NAME.match(name) and rrd.is_file() \
+                else {"error": f"the run {name} has no recording"}
+            return await respond(writer, "200 OK", json.dumps(out).encode(), "application/json")
+        if path == "/api/spawn":
+            out = spawn_state(query.get("token", [""])[0])
+            return await respond(writer, "200 OK", json.dumps(out).encode(), "application/json")
         name, _, rest = path.lstrip("/").partition("/")
         run = live_runs().get(name) if NAME.match(name) else None
         if run is None:
             return await respond(writer, "404 Not Found", gone_page(name))
         rest = "/" + rest
         if rest == "/ws":
-            return await proxy_websocket(reader, writer, run["ws_port"], lines)
+            return await proxy_websocket(reader, writer, run["ws_port"], lines, name)
         if rest == "/control":
             cmd = "status"
             if method == "POST":

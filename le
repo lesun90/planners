@@ -16,8 +16,8 @@
 Everything runs in one background container (`workspace` in docker/compose.yaml).
 The first command builds its image, which takes a while; later commands start
 in seconds. --viz prints a link, http://localhost:9090/<name>/, that updates
-live and stays open until you press Ctrl-C; http://localhost:9090/ lists the
-open runs. Set LE_VIZ_PORT to use another port than 9090.
+live and stays open until you press Ctrl-C. http://localhost:9090/ lists the
+open and saved runs. Set LE_VIZ_PORT to use another port than 9090.
 """
 
 import argparse

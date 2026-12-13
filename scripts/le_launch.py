@@ -16,7 +16,8 @@ planner, one during the solution playback skips to its end (the page stays);
 once le_demo is done, Ctrl-C quits. Whatever ends this process removes the
 link and stops the viewer.
 
-The host side is ./le; you do not call this directly.
+The host side is ./le (and the gateway, for its Open buttons); you do not call
+this directly.
 """
 
 import argparse
@@ -237,7 +238,8 @@ def view(args) -> int:
     if not path.is_file():
         sys.exit(f"le: no file {args.file}")
     rrd = path.suffix == ".rrd"  # sent with the layout; other files (.rbl) the viewer loads
-    viewer = Viewer(args.name or path.stem, f"./le view {args.file}", files=[] if rrd else [str(path)])
+    viewer = Viewer(args.name or path.stem, f"./le view {args.file}", files=[] if rrd else [str(path)],
+                    token=args.token or "")
     try:
         if rrd and (err := layout("show", f"127.0.0.1:{viewer.sdk_port}", str(path), timeout=600)):
             print(f"le: could not send {args.file} to the viewer ({err})", file=sys.stderr)
