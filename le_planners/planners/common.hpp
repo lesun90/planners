@@ -33,7 +33,8 @@ namespace le_planners::planners
     /// One RobotAgent per vehicle (goal = scene goal of that robot).
     Agents MakeAgents(PlanningProblem& p, const algo::Roadmap& roadmap, const algo::AgentOptions& opt = {});
 
-    /// Forwards new tree vertices of robot `robot` to the listeners.
+    /// Forwards the tree of robot `robot` to the listeners: new edges, edges
+    /// that rewiring moves, and better solutions.
     algo::TreeObserver TreeEdges(PlannerContext& ctx, int robot);
     /// Forwards new composite vertices (one edge per robot) to the listeners.
     algo::TeamObserver TeamEdges(PlannerContext& ctx);

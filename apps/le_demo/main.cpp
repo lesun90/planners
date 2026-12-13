@@ -220,6 +220,20 @@ namespace
         out.set_solution_steps(static_cast<std::int64_t>(steps));
         for(const auto& [k, v] : res.metrics.values)
             (*out.mutable_metrics())[k] = v;
+        if(res.status == le_planners::PlanStatus::kSolved)
+        {
+            auto trace = res.cost_trace;
+            if(trace.empty())  // a planner that stops at its first solution
+                trace.push_back({.seconds = res.seconds, .iteration = stop.ticks, .cost = length});
+            out.set_first_solution_seconds(trace.front().seconds);
+            for(const auto& p : trace)
+            {
+                auto* point = out.add_cost_trace();
+                point->set_seconds(p.seconds);
+                point->set_iteration(p.iteration);
+                point->set_cost(p.cost);
+            }
+        }
 
         std::string text;
         google::protobuf::TextFormat::PrintToString(out, &text);
@@ -387,6 +401,10 @@ namespace
                   << res.seconds << "\nseed:        " << seed << "\niterations:  " << stop.ticks
                   << "\nfingerprint: 0x" << std::hex << std::setw(16) << std::setfill('0') << Fingerprint(res) << std::dec
                   << std::setfill(' ') << "\n";
+        if(!res.cost_trace.empty())
+            std::cout << "first solution: " << res.cost_trace.front().seconds << " s, cost "
+                      << res.cost_trace.front().cost << "\nbest cost:   " << res.cost_trace.back().cost << " ("
+                      << res.cost_trace.size() << " improvements)\n";
         for(const auto& [k, v] : res.metrics.values)
             std::cout << "  " << std::left << std::setw(24) << k << v << "\n";
         if(!FLAGS_result.empty())

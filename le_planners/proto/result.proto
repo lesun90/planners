@@ -16,4 +16,17 @@ message RunResult {
   double path_length = 9;       // sum over robots of the solution path length
   int64 solution_steps = 10;    // longest robot trajectory, in steps
   map<string, double> metrics = 11;
+  // Planner seconds to the first solution. For a planner that stops at its
+  // first solution, the same as `seconds`. 0 when not solved.
+  double first_solution_seconds = 12;
+  // The best solution cost each time it improved (anytime planners such as
+  // rrt_star). A planner that stops at its first solution has one point: its
+  // time, iterations and path length.
+  repeated CostPoint cost_trace = 13;
+}
+
+message CostPoint {
+  double seconds = 1;
+  int64 iteration = 2;
+  double cost = 3;
 }

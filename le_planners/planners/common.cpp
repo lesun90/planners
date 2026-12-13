@@ -44,6 +44,19 @@ namespace le_planners::planners
             if(parent >= 0)
                 ctx.listeners.OnTreeEdge(robot, algo::XY(t[parent].cfg), algo::XY(t[vid].cfg));
         };
+        obs.on_vertex_reparented = [&ctx, robot](const algo::Tree& t, const int vid, const int old_parent)
+        {
+            if(old_parent >= 0)
+                ctx.listeners.OnTreeEdgeRemoved(robot, algo::XY(t[old_parent].cfg), algo::XY(t[vid].cfg));
+            ctx.listeners.OnTreeEdge(robot, algo::XY(t[t[vid].parent].cfg), algo::XY(t[vid].cfg));
+        };
+        obs.on_solution_improved = [&ctx, robot](const algo::Tree& t, const int vid, const double cost)
+        {
+            std::vector<Point2> path;
+            for(const int i : t.PathTo(vid))
+                path.push_back(algo::XY(t[i].cfg));
+            ctx.listeners.OnBestPath(robot, path, cost);
+        };
         return obs;
     }
 

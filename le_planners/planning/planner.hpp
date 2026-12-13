@@ -2,6 +2,7 @@
 // The framework-level planner interface. Every planner (single robot, team,
 // task-and-motion) takes the same PlanningProblem and returns a PlannerResult.
 
+#include "le_planners/algo/anytime.hpp"
 #include "le_planners/algo/multi_agent.hpp"
 #include "le_planners/algo/roadmap.hpp"
 #include "le_planners/algo/team.hpp"
@@ -47,6 +48,10 @@ namespace le_planners
         std::vector<std::vector<Polygon>> robot_shapes;
         double                 seconds = 0;
         algo::Metrics          metrics;
+        /// Anytime planners: the best cost each time it improved. Empty for a
+        /// planner that stops at its first solution (le_demo then writes one
+        /// point: the run's time and path length).
+        std::vector<algo::CostPoint> cost_trace;
     };
 
     /// 64-bit FNV-1a hash of everything a run produced: status, every robot's
@@ -66,6 +71,10 @@ namespace le_planners
         virtual void OnRoadmap(const algo::Roadmap&, const std::string& /*kind*/) {}
         /// A new tree edge for robot `robot` (single-robot: 0).
         virtual void OnTreeEdge(int /*robot*/, const Point2& /*from*/, const Point2& /*to*/) {}
+        /// A tree edge that is gone (rewiring: the vertex at `to` has a new parent).
+        virtual void OnTreeEdgeRemoved(int /*robot*/, const Point2& /*from*/, const Point2& /*to*/) {}
+        /// Anytime planners: the best path so far of robot `robot`, and its cost.
+        virtual void OnBestPath(int /*robot*/, const std::vector<Point2>& /*path*/, double /*cost*/) {}
         virtual void OnDiscretePaths(const algo::Roadmap&, const algo::MultiAgentPaths&) {}
         virtual void OnProgress(double /*seconds*/, const algo::Metrics&) {}
         virtual void OnFinish(const PlannerResult&, const std::vector<Vehicle*>&) {}
@@ -83,6 +92,8 @@ namespace le_planners
         void OnIteration() override { for(auto* l : listeners_) l->OnIteration(); }
         void OnRoadmap(const algo::Roadmap& r, const std::string& k) override { for(auto* l : listeners_) l->OnRoadmap(r, k); }
         void OnTreeEdge(int r, const Point2& a, const Point2& b) override { for(auto* l : listeners_) l->OnTreeEdge(r, a, b); }
+        void OnTreeEdgeRemoved(int r, const Point2& a, const Point2& b) override { for(auto* l : listeners_) l->OnTreeEdgeRemoved(r, a, b); }
+        void OnBestPath(int r, const std::vector<Point2>& p, double c) override { for(auto* l : listeners_) l->OnBestPath(r, p, c); }
         void OnDiscretePaths(const algo::Roadmap& r, const algo::MultiAgentPaths& p) override { for(auto* l : listeners_) l->OnDiscretePaths(r, p); }
         void OnProgress(double s, const algo::Metrics& m) override { for(auto* l : listeners_) l->OnProgress(s, m); }
         void OnFinish(const PlannerResult& r, const std::vector<Vehicle*>& v) override { for(auto* l : listeners_) l->OnFinish(r, v); }
