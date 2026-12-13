@@ -127,6 +127,10 @@ namespace le_planners::io
         int               nr = 0;
         q >> kw >> nr;
         Expect(q, "Robots n", qf);
+        // Two layouts. "Robots n", n starts, "Goals n", n goals (data/multi_robot);
+        // or "Robots n", then one start line and one goal line per robot, with
+        // no "Goals" header (data/multi_robot_icaps17).
+        const std::streampos body = q.tellg();
         for(int i = 0; i < nr; ++i)
         {
             Cfg c{};
@@ -134,15 +138,35 @@ namespace le_planners::io
             Expect(q, "robot " + std::to_string(i) + " x y theta", qf);
             scene.starts.push_back(c);
         }
-        int ng = 0;
-        q >> kw >> ng;
-        Expect(q, "Goals n", qf);
-        for(int i = 0; i < ng; ++i)
+        kw.clear();
+        q >> kw;
+        if(kw == "Goals")
         {
-            Disc g;
-            q >> g.x >> g.y >> g.radius;
-            Expect(q, "goal " + std::to_string(i) + " x y radius", qf);
-            scene.goals.push_back(g);
+            int ng = 0;
+            q >> ng;
+            Expect(q, "Goals n", qf);
+            for(int i = 0; i < ng; ++i)
+            {
+                Disc g;
+                q >> g.x >> g.y >> g.radius;
+                Expect(q, "goal " + std::to_string(i) + " x y radius", qf);
+                scene.goals.push_back(g);
+            }
+        }
+        else
+        {
+            q.clear();
+            q.seekg(body);
+            scene.starts.clear();
+            for(int i = 0; i < nr; ++i)
+            {
+                Cfg  c{};
+                Disc g;
+                q >> c[0] >> c[1] >> c[2] >> g.x >> g.y >> g.radius;
+                Expect(q, "robot " + std::to_string(i) + " start x y theta and goal x y radius", qf);
+                scene.starts.push_back(c);
+                scene.goals.push_back(g);
+            }
         }
         std::size_t n = std::min(scene.starts.size(), scene.goals.size());
         if(src.has_num_robots())
