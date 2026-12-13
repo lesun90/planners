@@ -1,5 +1,5 @@
 #pragma once
-// Umbrella header for the reusable le_planners algorithm library (standard library only).
+// Umbrella header for the reusable le_planners algorithm library (the standard library and glog).
 // Each algorithm lives in its own header; include only what you need.
 #include "le_planners/algo/centralized_planner.hpp"
 #include "le_planners/algo/coop_astar.hpp"

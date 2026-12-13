@@ -77,7 +77,9 @@ namespace le_planners::bench
                                           "--config=" + spec.config_path,
                                           "--seed=" + std::to_string(spec.seed),
                                           "--viz=none",
-                                          "--result=" + result_path};
+                                          "--result=" + result_path,
+                                          // No LOG(INFO): the planners' per-iteration messages cost time.
+                                          "--minloglevel=1"};
             if(plan.deterministic)
                 args.push_back("--deterministic");
             std::vector<char*> argv;

@@ -92,7 +92,7 @@ The example planner `straight_line` shows all the steps: [`straight_line_planner
 
 At startup, `le_demo` makes sure that each registered name agrees with a member of the oneof. Robots, abstractions and searches use the same pattern (`LE_REGISTER_VEHICLE`, `LE_REGISTER_ABSTRACTION`, `LE_REGISTER_SEARCH`).
 
-The algorithms in `le_planners/algo/` use only the C++ standard library. You can use them in other projects. See [`examples/algo_standalone.cpp`](examples/algo_standalone.cpp) and `tests/algo/`.
+The algorithms in `le_planners/algo/` use only the C++ standard library and glog. You can use them in other projects. See [`examples/algo_standalone.cpp`](examples/algo_standalone.cpp) and `tests/algo/`.
 
 ### Compare planners
 

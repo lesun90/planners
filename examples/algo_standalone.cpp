@@ -1,5 +1,6 @@
 // Standalone use of the le_planners algorithm library: no scene, no simulator, no
-// registry, no YAML, no Rerun. Only //le_planners/algo (header-only, std only).
+// registry, no Rerun. Only //le_planners/algo (header-only: the standard library
+// and glog; the RRT logs every iteration with LOG(INFO)).
 //
 //   bazel run //examples:algo_standalone
 //

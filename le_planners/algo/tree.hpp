@@ -94,6 +94,34 @@ namespace le_planners::algo
         std::function<void(const Tree&, int vid)> on_vertex_added;
     };
 
+    /// Why ExtendFrom stopped.
+    enum class ExtendStop
+    {
+        kSteps,     ///< it made all its steps
+        kBlocked,   ///< the next state was in collision
+        kRejected,  ///< the tree did not accept the next state
+        kReached,   ///< it reached the target
+        kDone,      ///< stop() asked (e.g. solved)
+    };
+
+    [[nodiscard]] inline const char* ToString(const ExtendStop s)
+    {
+        switch(s)
+        {
+        case ExtendStop::kSteps:
+            return "made all its steps";
+        case ExtendStop::kBlocked:
+            return "blocked by an obstacle";
+        case ExtendStop::kRejected:
+            return "rejected by the tree";
+        case ExtendStop::kReached:
+            return "reached the target";
+        case ExtendStop::kDone:
+            return "solved";
+        }
+        return "?";
+    }
+
     struct ExtendParams
     {
         int    min_steps  = 20;
@@ -104,11 +132,14 @@ namespace le_planners::algo
 
     /// One tree extension: `add(parent)` records the
     /// vehicle's current state as a child of `parent` and returns the new id or
-    /// kNone (rejected); `stop()` is checked every step (e.g. solved).
+    /// kNone (rejected); `stop()` is checked every step (e.g. solved). Returns
+    /// the steps made; `why`, if given, receives the reason it stopped.
     template <Vehicle V, typename AddFn, typename StopFn>
     int ExtendFrom(V& vehicle, const Tree& tree, const int vid, const Point2& target, const ExtendParams& p, Rng& rng,
-                   AddFn&& add, StopFn&& stop)
+                   AddFn&& add, StopFn&& stop, ExtendStop* why = nullptr)
     {
+        ExtendStop  ignored;
+        ExtendStop& reason = why ? *why : ignored;
         const bool steer    = UniformReal(rng) < p.prob_steer;
         const int  nr_steps = static_cast<int>(UniformInt(rng, p.min_steps, p.max_steps));
         int        parent   = vid;
@@ -117,6 +148,7 @@ namespace le_planners::algo
             vehicle.StartSteerToPosition(rng);
         else
             vehicle.SampleControl(rng);
+        // The checks run in the same order as before, so `why` changes no result.
         int i = 0;
         for(; i < nr_steps && !stop(); ++i)
         {
@@ -124,14 +156,24 @@ namespace le_planners::algo
                 vehicle.SteerToPosition(target, rng);
             vehicle.SimulateOneStep(rng);
             if(!vehicle.IsStateValid())
+            {
+                reason = ExtendStop::kBlocked;
                 return i;
+            }
             const int vnew = add(parent);
             if(vnew == kNone)
+            {
+                reason = ExtendStop::kRejected;
                 return i;
+            }
             if(steer && HasReachedPosition(vehicle, target, p.reach_tol))
+            {
+                reason = stop() ? ExtendStop::kDone : ExtendStop::kReached;
                 return i;
+            }
             parent = vnew;
         }
+        reason = stop() ? ExtendStop::kDone : ExtendStop::kSteps;
         return i;
     }
 }
