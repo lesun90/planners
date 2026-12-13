@@ -1,7 +1,9 @@
 #pragma once
 // Umbrella header for the reusable le_planners algorithm library (the standard library and glog).
 // Each algorithm lives in its own header; include only what you need.
+#include "le_planners/algo/anytime.hpp"
 #include "le_planners/algo/centralized_planner.hpp"
+#include "le_planners/algo/connector.hpp"
 #include "le_planners/algo/coop_astar.hpp"
 #include "le_planners/algo/cooperative_planner.hpp"
 #include "le_planners/algo/coordinated_planner.hpp"
@@ -24,6 +26,7 @@
 #include "le_planners/algo/roadmap.hpp"
 #include "le_planners/algo/robot_agent.hpp"
 #include "le_planners/algo/rrt.hpp"
+#include "le_planners/algo/rrt_star.hpp"
 #include "le_planners/algo/sipp.hpp"
 #include "le_planners/algo/team.hpp"
 #include "le_planners/algo/tree.hpp"

@@ -40,6 +40,7 @@ cc_library(
     ],
 ) for name in [
     "centralized_planner_test",
+    "connector_test",
     "coop_astar_test",
     "cooperative_planner_test",
     "coordinated_planner_test",
@@ -59,6 +60,7 @@ cc_library(
     "region_guided_tree_test",
     "roadmap_test",
     "robot_agent_test",
+    "rrt_star_test",
     "rrt_test",
     "sipp_test",
     "unlabeled_planner_test",
