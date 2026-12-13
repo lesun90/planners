@@ -358,8 +358,15 @@ def cmd_bench(argv) -> int:
     build = exec_in_workspace(["bazel", "build", "--config=release", "//apps/le_bench", "//apps/le_demo"])
     if build != 0:
         return build
-    return exec_in_workspace(["bazel-bin/apps/le_bench/le_bench", "--le_demo=bazel-bin/apps/le_demo/le_demo",
-                              f"--bench={bench}", *argv[1:]])
+    rc = exec_in_workspace(["bazel-bin/apps/le_bench/le_bench", "--le_demo=bazel-bin/apps/le_demo/le_demo",
+                            f"--bench={bench}", *argv[1:]])
+    # The plots, as one page (standard library only): out/bench/<name>/report.html.
+    name = re.search(r'^\s*name:\s*"([^"]+)"', (ROOT / bench).read_text(), re.M)
+    out = next((a.split("=", 1)[1] for a in argv[1:] if a.startswith("--out=")), None) or \
+        (f"out/bench/{name.group(1)}" if name else None)
+    if out and (ROOT / out / "runs.csv").is_file():
+        exec_in_workspace(["python3", "scripts/plot_bench.py", out])
+    return rc
 
 
 def find_bench(arg: str) -> str:
