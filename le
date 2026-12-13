@@ -7,6 +7,7 @@
   ./le runs                                                the saved runs (out/runs/)
   ./le view NAME | FILE.rrd                                show a saved run in the browser
   ./le again NAME [--until N] [field=value ...]            run a saved run again, exactly
+  ./le bench BENCH.conf [--seeds N] [--planners A,B]       compare planners (out/bench/<name>/)
   ./le list | ./le describe NAME                           planners and components | the fields of one
   ./le build [TARGETS] | ./le test [TARGETS]               Bazel build | tests (default //...)
   ./le shell                                               a shell in the workspace container
@@ -348,6 +349,27 @@ def cmd_again(argv) -> int:
     return cmd_run(words, title=shlex.join(["./le", "again", *argv]))
 
 
+def cmd_bench(argv) -> int:
+    if not argv or argv[0].startswith("-"):
+        sys.exit("usage: ./le bench BENCH.conf [--seeds N] [--planners A,B] [--jobs N]  (benchmarks/*.conf; "
+                 "results in out/bench/<name>/)")
+    bench = find_bench(argv[0])
+    build = exec_in_workspace(["bazel", "build", "--config=release", "//apps/le_bench", "//apps/le_demo"])
+    if build != 0:
+        return build
+    return exec_in_workspace(["bazel-bin/apps/le_bench/le_bench", "--le_demo=bazel-bin/apps/le_demo/le_demo",
+                              f"--bench={bench}", *argv[1:]])
+
+
+def find_bench(arg: str) -> str:
+    path = Path(arg)
+    if not path.is_file():
+        matches = sorted(str(p.relative_to(ROOT)) for p in ROOT.glob(f"benchmarks/{path.stem}.conf"))
+        sys.exit(f"le: no file '{arg}'." + (f" Did you mean {matches[0]}?" if matches else
+                                            " The benchmarks are in benchmarks/."))
+    return in_checkout(path.resolve(), "bench_" + path.stem)
+
+
 def cmd_view(argv) -> int:
     p = argparse.ArgumentParser(prog="le view", description="Show a saved run (./le runs) or a recording (.rrd) "
                                                             "in the browser.")
@@ -379,6 +401,7 @@ COMMANDS = {
     "runs": cmd_runs,
     "view": cmd_view,
     "again": cmd_again,
+    "bench": cmd_bench,
     "list": lambda argv: le_demo("--list"),
     "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),
     "build": lambda argv: exec_in_workspace(["bazel", "build", "--config=release", *(argv or ["//..."])]),
