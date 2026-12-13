@@ -7,7 +7,9 @@
 With --viz web, it starts a Rerun viewer server for this run alone, registers
 it with the gateway (scripts/le_gateway.py), lays it out (scripts/le_blueprint.py),
 runs le_demo streaming to it, and keeps the link open after planning until
-Ctrl-C. A Ctrl-C during planning stops the planner, one during the solution playback skips to its end (the page stays);
+Ctrl-C. le_demo also listens on a control socket, which the gateway's control
+bar uses to pause, step and stop the planner. A Ctrl-C during planning stops the
+planner, one during the solution playback skips to its end (the page stays);
 once le_demo is done, Ctrl-C quits. Whatever ends this process removes the
 link and stops the viewer.
 
@@ -29,6 +31,7 @@ from pathlib import Path
 
 RUNS = Path(os.environ.get("LE_VIZ_RUNS", "/tmp/le_viz/runs"))
 LOGS = RUNS.parent / "logs"
+CONTROL = RUNS.parent / "control"
 LE_DEMO = "bazel-bin/apps/le_demo/le_demo"
 QUIET_BAZEL = ["--config=release", "--ui_event_filters=-info,-debug,-stdout,-stderr", "--noshow_progress",
                "--show_result=0"]
@@ -87,7 +90,7 @@ def wait_for_port(port: int, proc: subprocess.Popen, log: Path, seconds: float =
 class Viewer:
     """A `rerun --serve-web` server for one run, registered with the gateway."""
 
-    def __init__(self, name: str, title: str, files=()):
+    def __init__(self, name: str, title: str, files=(), token: str = ""):
         RUNS.mkdir(parents=True, exist_ok=True)
         LOGS.mkdir(parents=True, exist_ok=True)
         self.name = unique_name(name)
@@ -103,12 +106,18 @@ class Viewer:
         if not files:
             wait_for_port(self.sdk_port, self.proc, self.log)
         self.entry = RUNS / f"{self.name}.json"
-        tmp = self.entry.with_suffix(".tmp")
-        tmp.write_text(json.dumps({"name": self.name, "pid": os.getpid(), "viewer_pid": self.proc.pid,
-                                   "http_port": self.http_port, "ws_port": self.ws_port,
-                                   "title": title, "started": time.time()}))
-        tmp.rename(self.entry)
+        self.info = {"name": self.name, "pid": os.getpid(), "viewer_pid": self.proc.pid,
+                     "http_port": self.http_port, "ws_port": self.ws_port, "title": title,
+                     "started": time.time(), "token": token}
+        self.register()
         self.url = f"{URL_BASE}/{self.name}/"
+
+    def register(self, **changes):
+        """Writes (or updates) this run's entry for the gateway."""
+        self.info.update(changes)
+        tmp = self.entry.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.info))
+        tmp.rename(self.entry)
 
     def close(self):
         self.entry.unlink(missing_ok=True)
@@ -163,14 +172,18 @@ def run(args) -> int:
             print(f"recording: out/{args.name}.rrd  (show it with: ./le view out/{args.name}.rrd)")
         return code
 
-    viewer = Viewer(args.name, args.title)
+    CONTROL.mkdir(parents=True, exist_ok=True)
+    viewer = Viewer(args.name, args.title, token=args.token or "")
+    control = CONTROL / f"{viewer.name}.sock"
+    viewer.register(control=str(control))
     child = None
     try:
         recording = str(uuid.uuid4())
         if err := layout("send", f"127.0.0.1:{viewer.sdk_port}", APP_ID, recording):
             print(f"le: the viewer keeps its default layout ({err})", file=sys.stderr)
         print(f"viewer:  {viewer.url}", flush=True)
-        child = subprocess.Popen(demo + ["--viz=connect", f"--viz_addr=127.0.0.1:{viewer.sdk_port}"],
+        child = subprocess.Popen(demo + ["--viz=connect", f"--viz_addr=127.0.0.1:{viewer.sdk_port}",
+                                         f"--control={control}"],
                                  env={**os.environ, "LE_RERUN_APP_ID": APP_ID, "LE_RERUN_RECORDING_ID": recording,
                                       "LE_VIZ_PAGE": viewer.url})
         # Ctrl-C reaches le_demo from the terminal and stops the planner; we wait for

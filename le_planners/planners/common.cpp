@@ -71,7 +71,8 @@ namespace le_planners::planners
         r.planner  = name;
         r.status   = status;
         r.solution = std::move(solution);
-        r.seconds  = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+        r.seconds  = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count() -
+                    (ctx.paused_seconds ? ctx.paused_seconds() : 0);
         ctx.metrics.Set("TotalRunTime", r.seconds);
         ctx.metrics.Set("NrRobots", static_cast<double>(p.vehicles.size()));
         if(status == PlanStatus::kSolved)

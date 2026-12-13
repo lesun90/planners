@@ -115,6 +115,9 @@ namespace le_planners
         algo::Termination termination;
         algo::Metrics     metrics;
         ListenerSet       listeners;
+        /// Optional: seconds the run has been paused so far (le_demo's control
+        /// bar). A planner's reported time leaves them out.
+        std::function<double()> paused_seconds;
     };
 
     class Planner

@@ -7,6 +7,8 @@
 //   le_demo --config=configs/rrt.conf goal_bias=0.2 robot.car.max_velocity=6   (change fields)
 //   le_demo --list
 //   le_demo --describe=rrt                                     (fields of a planner or component)
+#include "run_control.hpp"
+
 #include "le_planners/abstraction/abstraction.hpp"
 #include "le_planners/io/loaders.hpp"
 #include "le_planners/io/overrides.hpp"
@@ -56,6 +58,8 @@ DEFINE_string(result, "", "Also write the run's result (le_planners.config.RunRe
 DEFINE_bool(list, false, "List registered planners, vehicles, abstractions and searches, then exit");
 DEFINE_string(describe, "", "Print the config message of a planner or component (see --list), then exit");
 DEFINE_bool(print_config, false, "Print the run configuration after the command-line changes, then exit");
+DEFINE_int64(pause_at, -1, "Pause after this many iterations (0: before the first); needs --control to go on");
+DEFINE_string(control, "", "Unix socket for pause, step, continue and stop (the viewer page's control bar)");
 
 namespace
 {
@@ -303,7 +307,17 @@ namespace
         algo::TerminationReport stop;
         ctx.termination.on_finish      = [&stop](const algo::TerminationReport& r) { stop = r; };
         ctx.termination.stop_requested = [] { return g_stop.load(); };
-        ctx.termination.on_tick        = [&ctx] { ctx.listeners.OnIteration(); };
+        if(FLAGS_pause_at >= 0 && FLAGS_control.empty())
+            throw ConfigError("--pause_at needs --control: nothing could end the pause (./le run --pause-at shows a "
+                              "control bar in the viewer)");
+        le_demo::RunControl control(FLAGS_control, FLAGS_pause_at, [] { g_stop = true; }, [] { return g_stop.load(); });
+        ctx.termination.clock   = [&control] { return control.Seconds(); };
+        ctx.paused_seconds      = [&control] { return control.PausedSeconds(); };
+        ctx.termination.on_tick = [&control, &ctx]
+        {
+            ctx.listeners.OnIteration();
+            control.Tick();
+        };
 
 #ifdef LE_WITH_RERUN
         std::unique_ptr<viz::Visualizer> viz;
@@ -313,6 +327,7 @@ namespace
         vo.save_path    = !FLAGS_viz_save.empty() ? FLAGS_viz_save : "out/" + planner_type + ".rrd";
         vo.tree_batch   = FLAGS_viz_tree_batch;
         vo.step_seconds = FLAGS_viz_step_seconds;
+        vo.clock        = [&control] { return control.Seconds(); };
         viz             = viz::MakeRerunListener(vo, "le_" + planner_type);
 #else
         if(FLAGS_viz != "none")
@@ -329,6 +344,7 @@ namespace
                   << ", " << (deterministic ? std::string("no time limit (deterministic)")
                                             : std::to_string(ctx.termination.max_seconds) + " s");
         const PlannerResult res = planner->Solve(problem, ctx);
+        control.SetPhase("playing");
 
         if(stop.reason == algo::StopReason::kTime || stop.reason == algo::StopReason::kRequested)
             LOG(WARNING) << "stopped by " << (stop.reason == algo::StopReason::kTime ? "the time limit" : "a stop request")
@@ -354,6 +370,7 @@ namespace
             viz->PlaySolution([] { return g_stop.load(); });
         }
 #endif
+        control.SetPhase("finished");
         return res.status == PlanStatus::kSolved ? 0 : 2;
     }
 }

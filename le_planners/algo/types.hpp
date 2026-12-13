@@ -105,16 +105,16 @@ namespace le_planners::algo
         /// Optional: called at the start of every iteration, before the limits are
         /// checked (e.g. to number the iterations in a viewer, or to pause a run).
         std::function<void()> on_tick;
+        /// Optional: the time in seconds that max_seconds counts (default: the
+        /// steady clock). A run that can pause gives a clock that stops meanwhile.
+        std::function<double()> clock;
     };
 
     /// Tracks elapsed time and iterations against a Termination.
     class TerminationClock
     {
     public:
-        explicit TerminationClock(const Termination& t)
-            : t_(t), start_(std::chrono::steady_clock::now())
-        {
-        }
+        explicit TerminationClock(const Termination& t) : t_(t), start_(Now()) {}
         ~TerminationClock()
         {
             if(t_.on_finish)
@@ -123,10 +123,7 @@ namespace le_planners::algo
         TerminationClock(const TerminationClock&)            = delete;
         TerminationClock& operator=(const TerminationClock&) = delete;
 
-        [[nodiscard]] double ElapsedSeconds() const
-        {
-            return std::chrono::duration<double>(std::chrono::steady_clock::now() - start_).count();
-        }
+        [[nodiscard]] double ElapsedSeconds() const { return Now() - start_; }
         /// Returns true when the run must stop. Counts one iteration per call.
         [[nodiscard]] bool Tick()
         {
@@ -153,10 +150,17 @@ namespace le_planners::algo
         [[nodiscard]] StopReason Reason() const { return reason_; }
 
     private:
-        Termination                           t_;
-        std::chrono::steady_clock::time_point start_;
-        long                                  iterations_ = 0;
-        mutable StopReason                    reason_     = StopReason::kNone;
+        [[nodiscard]] double Now() const
+        {
+            if(t_.clock)
+                return t_.clock();
+            return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+        }
+
+        Termination        t_;
+        double             start_;
+        long               iterations_ = 0;
+        mutable StopReason reason_     = StopReason::kNone;
     };
 
     /// Named counters/timers reported by algorithms.

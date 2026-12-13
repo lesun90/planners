@@ -1,14 +1,17 @@
 #!/usr/bin/env python3
 """Viewer gateway: one web address for every live `./le run --viz`.
 
-  http://localhost:9090/            the runs that are alive, with links
-  http://localhost:9090/<name>/     the Rerun web viewer of run <name>
+  http://localhost:9090/                  the runs that are alive, with links
+  http://localhost:9090/<name>/           run <name>: a control bar over its Rerun viewer
+  http://localhost:9090/<name>/viewer/    the Rerun web viewer alone
+  http://localhost:9090/<name>/control    GET: the planner's state; POST ?cmd=pause|step&n=N|continue|stop
 
 Each run starts its own Rerun viewer server (`rerun --serve-web`, inside this
 container, on free ports) and registers it with a file in RUNS (see
-scripts/le_launch.py). This gateway forwards /<name>/ to that viewer's web page
-and /<name>/ws to its data stream. A run whose launcher has exited is dropped
-and its viewer stopped, so a link lives exactly as long as its run's command.
+scripts/le_launch.py). This gateway forwards /<name>/viewer/ to that viewer's web
+page and /<name>/ws to its data stream, and /<name>/control to le_demo's control
+socket. A run whose launcher has exited is dropped and its viewer stopped, so a
+link lives exactly as long as its run's command.
 
 Standard library only. Runs in the `workspace` service (docker/compose.yaml).
 """
@@ -108,6 +111,88 @@ def index_page() -> bytes:
     return page("le_planners viewer", body, refresh=True)
 
 
+RUN_PAGE = """<!doctype html><html><head><meta charset="utf-8"><title>{name}</title>
+<style>
+ html, body {{ margin: 0; height: 100%; background: #0d1011; font: 13px system-ui, sans-serif; color: #cad8de; }}
+ #bar {{ height: 38px; display: flex; align-items: center; gap: 6px; padding: 0 10px; background: #1c2023;
+         border-bottom: 1px solid #2b3135; }}
+ #bar.hidden {{ display: none; }}
+ button {{ background: #2b3135; color: #e3eef2; border: 1px solid #3c444a; border-radius: 4px; padding: 4px 10px;
+          font: inherit; cursor: pointer; }}
+ button:hover:enabled {{ background: #38404a; }} button:disabled {{ opacity: .4; cursor: default; }}
+ input {{ width: 64px; background: #0d1011; color: #e3eef2; border: 1px solid #3c444a; border-radius: 4px;
+         padding: 4px 6px; font: inherit; }}
+ #state {{ margin-left: 12px; font-variant-numeric: tabular-nums; }} #name {{ margin-left: auto; color: #7d8a90; }}
+ a {{ color: #7d8a90; }}
+ iframe {{ border: 0; width: 100%; height: calc(100% - 39px); display: block; }}
+ #bar.hidden + iframe {{ height: 100%; }}
+</style></head><body>
+<div id="bar" class="hidden">
+ <button id="pause" title="Pause before the next iteration">&#10074;&#10074; Pause</button>
+ <button id="step" title="Run this many iterations, then pause">&#9654;| Step</button>
+ <input id="n" type="number" min="1" value="1" title="Iterations per step (Enter: step)">
+ <button id="continue" title="Run on">&#9654; Continue</button>
+ <button id="stop" title="Stop the planner (as Ctrl-C does)">&#9632; Stop</button>
+ <span id="state"></span>
+ <span id="name">{name} &middot; <a href="/" target="_top">all runs</a></span>
+</div>
+<iframe src="/{qname}/viewer/" allow="fullscreen"></iframe>
+<script>
+const control = "/{qname}/control";
+const $ = id => document.getElementById(id);
+async function send(cmd) {{
+  const n = Math.max(1, parseInt($("n").value) || 1);
+  const r = await fetch(control + "?cmd=" + cmd + (cmd == "step" ? "&n=" + n : ""), {{method: "POST"}});
+  if (r.ok) show(await r.json());
+}}
+function show(s) {{
+  $("bar").classList.remove("hidden");
+  const planning = s.phase == "planning";
+  for (const id of ["pause", "step", "n", "continue", "stop"]) $(id).disabled = !planning;
+  $("pause").disabled = !planning || s.state != "running";
+  $("continue").disabled = !planning || s.state == "running";
+  let text;
+  if (s.phase == "playing") text = "planning ended; the solution plays";
+  else if (s.phase == "finished") text = "finished";
+  else if (s.state == "paused") text = "paused before iteration " + s.iteration;
+  else if (s.state == "stepping") text = "iteration " + s.iteration + " (stepping, " + s.left + " left)";
+  else text = "iteration " + s.iteration;
+  $("state").textContent = text;
+}}
+async function poll() {{
+  try {{
+    const r = await fetch(control);
+    if (r.status == 404) return;  // a recording: nothing to control
+    if (r.ok) show(await r.json());
+  }} catch (e) {{}}
+  setTimeout(poll, 400);
+}}
+for (const id of ["pause", "step", "continue", "stop"]) $(id).onclick = () => send(id);
+$("n").onkeydown = e => {{ if (e.key == "Enter") send("step"); }};
+poll();
+</script></body></html>"""
+
+
+def run_page(name: str) -> bytes:
+    return RUN_PAGE.format(name=html.escape(name), qname=quote(name)).encode()
+
+
+async def control(run: dict, line: str) -> tuple:
+    """Sends one command to le_demo's control socket; returns (status, JSON body)."""
+    path = run.get("control")
+    if not path:
+        return "404 Not Found", b'{"error": "this run has no planner to control"}'
+    try:
+        r, w = await asyncio.wait_for(asyncio.open_unix_connection(path), 2)
+        w.write((line + "\n").encode())
+        await w.drain()
+        reply = await asyncio.wait_for(r.readline(), 5)
+        w.close()
+        return "200 OK", reply.strip() or b'{"phase": "finished"}'
+    except (OSError, asyncio.TimeoutError):
+        return "200 OK", b'{"phase": "finished", "state": "running", "iteration": 0, "left": 0}'
+
+
 def gone_page(name: str) -> bytes:
     return page(name, f'<h1>{html.escape(name)}</h1><p>This run is not open: it ended, or it never started.</p>'
                       '<p><a href="/">Open runs</a></p>', refresh=True)
@@ -191,10 +276,10 @@ async def handle(reader, writer):
     try:
         head = await reader.readuntil(b"\r\n\r\n")
         lines = head.decode("latin-1").rstrip("\r\n").split("\r\n")
-        target = lines[0].split(" ")[1]
+        method, target = lines[0].split(" ")[:2]
         host = next((l.split(":", 1)[1].strip() for l in lines[1:] if l.lower().startswith("host:")), "localhost")
         url = urlsplit(target)
-        path = url.path
+        path, query = url.path, parse_qs(url.query)
         if path in ("", "/"):
             return await respond(writer, "200 OK", index_page())
         if path == "/api/runs":
@@ -206,11 +291,25 @@ async def handle(reader, writer):
         rest = "/" + rest
         if rest == "/ws":
             return await proxy_websocket(reader, writer, run["ws_port"], lines)
-        if path == f"/{name}" or (rest == "/" and "url" not in parse_qs(url.query)):
+        if rest == "/control":
+            cmd = "status"
+            if method == "POST":
+                cmd = query.get("cmd", ["status"])[0]
+                if cmd == "step":
+                    cmd += " " + str(max(1, int(query.get("n", ["1"])[0] or 1)))
+            status, body = await control(run, cmd)
+            return await respond(writer, status, body, "application/json")
+        if path == f"/{name}":
+            return await redirect(writer, f"/{quote(name)}/")
+        if rest == "/":
+            return await respond(writer, "200 OK", run_page(name))
+        if rest == "/viewer/" and "url" not in query:
             # The viewer page reads its data address from ?url=; point it back at us.
-            return await redirect(writer, f"/{quote(name)}/?url=ws://{host}/{quote(name)}/ws")
+            return await redirect(writer, f"/{quote(name)}/viewer/?url=ws://{host}/{quote(name)}/ws")
+        if rest.startswith("/viewer/"):
+            rest = rest[len("/viewer"):]
         return await proxy_asset(writer, run["http_port"], rest)
-    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, IndexError):
+    except (asyncio.IncompleteReadError, asyncio.LimitOverrunError, ConnectionError, IndexError, ValueError):
         pass
     except OSError as e:  # the viewer went away mid-request
         try:

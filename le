@@ -58,7 +58,9 @@ Examples:
   ./le run coop configs/scenarios/sceneA.conf --search sipp --viz save
   ./le run configs/eplanner.conf --seed 4 --print-config
 
-With --viz, the robots drive along the solution once planning ends (Ctrl-C
+With --viz, the page has a control bar: pause the planner, step it N
+iterations, continue, or stop it. --pause-at N starts it paused after N
+iterations. The robots drive along the solution once planning ends (Ctrl-C
 skips to the end). The first Ctrl-C during planning stops the planner and keeps
 the page; once all is shown, Ctrl-C closes the page.
 
@@ -196,6 +198,9 @@ def run_parser():
     out.add_argument("--viz", choices=["none", "web", "save"], default="none",
                      help="web (or --viz alone): a live page at http://localhost:%s/<name>/; "
                           "save: record out/<name>.rrd" % PORT)
+    out.add_argument("--pause-at", type=int, metavar="N",
+                     help="pause after N iterations (0: before the first); go on with the page's control bar "
+                          "(implies --viz)")
     out.add_argument("--no-log", action="store_true", help="no LOG(INFO) messages (LOG(ERROR) still shows)")
     out.add_argument("--step-seconds", type=float, metavar="S",
                      help="with --viz web: after planning, the robots drive the solution at S seconds per step "
@@ -221,6 +226,8 @@ def le_demo_args(a, config: str):
         d.append("--print_config")
     if a.step_seconds is not None:
         d.append(f"--viz_step_seconds={a.step_seconds}")
+    if a.pause_at is not None:
+        d.append(f"--pause_at={a.pause_at}")
     if a.no_log:
         d.append("--minloglevel=1")
     # Components first, so that changes to their fields apply to the new one.
@@ -247,7 +254,7 @@ def cmd_run(argv) -> int:
     config = find_config(config_arg)
     name = re.sub(r"[^A-Za-z0-9_.-]", "_", a.name or (f"{a.planner}_{config.stem}" if a.planner else config.stem))
     token = "le-" + uuid.uuid4().hex[:12]
-    viz = "none" if a.print_config else a.viz
+    viz = "none" if a.print_config else ("web" if a.pause_at is not None else a.viz)
     launch = ["python3", "scripts/le_launch.py", "run", "--name", name, "--viz", viz, "--token", token,
               "--title=" + shlex.join(["./le", "run", *argv])] + (["--no-build"] if a.no_build else [])
     return exec_in_workspace(launch + ["--"] + le_demo_args(a, in_checkout(config, name)), token)
