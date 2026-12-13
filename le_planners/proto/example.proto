@@ -1,8 +1,0 @@
-// Options of the example planner from docs/ADDING_A_PLANNER.md.
-syntax = "proto3";
-
-package le_planners.config;
-
-message StraightLineOptions {
-  optional int32 max_steps = 1;   // 2000
-}

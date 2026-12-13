@@ -1,7 +1,7 @@
 // le_bench: compare planners on the same scenes and seeds.
 //
-//   bazel run -c opt //apps/le_bench -- --bench=benchmarks/multi_robot.textproto
-//   bazel run -c opt //apps/le_bench -- --bench=benchmarks/smoke.textproto --planners=coop,coord --seeds=3
+//   bazel run -c opt //apps/le_bench -- --bench=benchmarks/multi_robot.conf
+//   bazel run -c opt //apps/le_bench -- --bench=benchmarks/smoke.conf --planners=coop,coord --seeds=3
 //
 // Each run is a separate le_demo process. Results go to out/bench/<name>/:
 //   runs.csv      one row per run (status, times, iterations, path, memory, fingerprint, metrics)
@@ -37,7 +37,7 @@
 #include <thread>
 #include <tuple>
 
-DEFINE_string(bench, "", "Benchmark file (le_planners.config.BenchConfig, text format), e.g. benchmarks/multi_robot.textproto");
+DEFINE_string(bench, "", "Benchmark file (le_planners.config.BenchConfig, text format), e.g. benchmarks/multi_robot.conf");
 DEFINE_string(out, "", "Output directory (default: out/bench/<name>)");
 DEFINE_int32(jobs, 1, "Runs in parallel. Keep 1 for timing comparisons: parallel runs compete for CPU and memory");
 DEFINE_string(planners, "", "Comma-separated planner labels to run (default: all in the benchmark)");
@@ -93,7 +93,7 @@ namespace
         std::error_code ec;
         for(const char* sub : {"configs", "logs", "results"})
             fs::remove_all(dir / sub, ec);
-        for(const char* f : {"runs.csv", "summary.csv", "summary.md", "bench.textproto", "environment.txt"})
+        for(const char* f : {"runs.csv", "summary.csv", "summary.md", "bench.conf", "environment.txt"})
             fs::remove(dir / f, ec);
         fs::create_directories(dir);
     }
@@ -151,7 +151,7 @@ namespace
         {
             std::string text;
             google::protobuf::TextFormat::PrintToString(cfg, &text);
-            std::ofstream(out_dir / "bench.textproto") << text;
+            std::ofstream(out_dir / "bench.conf") << text;
         }
 
         bench::RunnerOptions ropt;
@@ -205,7 +205,7 @@ namespace
 
 int main(int argc, char** argv)
 {
-    gflags::SetUsageMessage("le_bench --bench=<benchmark.textproto> [--planners=a,b] [--seeds=N] [--jobs=N]");
+    gflags::SetUsageMessage("le_bench --bench=<benchmark.conf> [--planners=a,b] [--seeds=N] [--jobs=N]");
     FLAGS_logtostderr = true;
     gflags::ParseCommandLineFlags(&argc, &argv, true);
     google::InitGoogleLogging(argv[0]);

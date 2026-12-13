@@ -11,4 +11,4 @@ mkdir -p out
 viz="--viz=connect"
 for a in "$@"; do [[ "$a" == --viz=* ]] && viz=""; done
 docker compose -f docker/compose.yaml run --rm demo \
-  --config="configs/${name}.textproto" --viz_save="/workspace/out/${name}.rrd" ${viz} "$@"
+  --config="configs/${name}.conf" --viz_save="/workspace/out/${name}.rrd" ${viz} "$@"

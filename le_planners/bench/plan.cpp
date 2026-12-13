@@ -2,6 +2,7 @@
 
 #include "le_planners/core/config.hpp"
 #include "le_planners/io/loaders.hpp"
+#include "le_planners/io/overrides.hpp"
 
 #include <google/protobuf/text_format.h>
 
@@ -135,16 +136,18 @@ namespace le_planners::bench
         {
             const auto&       bp  = *planners[p];
             config::RunConfig cfg = io::LoadRunConfig(paths.Resolve(bp.config()));
-            if(bp.has_planner())
-                *cfg.mutable_planner() = bp.planner();
-            if(bp.has_robot())
-                *cfg.mutable_robot() = bp.robot();
-            if(bp.has_abstraction())
-                *cfg.mutable_abstraction() = bp.abstraction();
-            if(bp.has_search())
-                *cfg.mutable_search() = bp.search();
+            for(const auto& change : bp.set())
+                try
+                {
+                    io::ApplyOverride(cfg, change);
+                }
+                catch(const ConfigError& e)
+                {
+                    throw ConfigError("planner \"" + bp.label() + "\": " + e.what());
+                }
+            if(io::PlannerName(cfg).empty())
+                throw ConfigError("planner \"" + bp.label() + "\": " + bp.config() + " selects no planner");
             *cfg.mutable_termination() = bench.termination();
-            cfg.clear_viz();
             cfg.clear_seed();  // given per run on the command line
             for(std::size_t s = 0; s < plan.scenes.size(); ++s)
             {
@@ -152,7 +155,7 @@ namespace le_planners::bench
                 if(!bench.scenes().empty())
                     *c.mutable_scene() = bench.scenes(static_cast<int>(s)).scene();
                 c.set_name(bp.label() + "__" + plan.scenes[s]);
-                const fs::path path = plan.out_dir / "configs" / (c.name() + ".textproto");
+                const fs::path path = plan.out_dir / "configs" / (c.name() + ".conf");
                 WriteTextProto(path, c);
                 config_paths[p][s] = path.string();
             }

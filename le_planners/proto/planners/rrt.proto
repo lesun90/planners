@@ -1,0 +1,15 @@
+// Config of the "rrt" planner: kinodynamic RRT for one robot.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+import "le_planners/proto/robots.proto";
+
+message RrtConfig {
+  RobotConfig robot = 1;
+  ExtendOptions extend = 10;                  // 20 / 100 / 1.0 / 5
+  optional double goal_bias = 11;             // 0.05
+  NearestNeighborBackend nearest_neighbors = 12;
+}

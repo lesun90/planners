@@ -18,7 +18,7 @@ namespace le_planners
     class PushAndSwapSearch : public MultiAgentSearch
     {
     public:
-        explicit PushAndSwapSearch(const google::protobuf::Any& options)
+        explicit PushAndSwapSearch(const google::protobuf::Message& options)
         {
             (void)ResolveOptions(options, config::PushAndSwapOptions{});
         }
@@ -71,4 +71,5 @@ namespace le_planners
     };
 }
 
-LE_REGISTER_SEARCH(le_planners::PushAndSwapSearch, "pas", "Push and Swap (Luna & Bekris 2011)")
+LE_REGISTER_SEARCH(le_planners::PushAndSwapSearch, le_planners::config::PushAndSwapOptions,
+                   "pas", "Push and Swap (Luna & Bekris 2011)")

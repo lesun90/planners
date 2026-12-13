@@ -6,7 +6,7 @@ le_component_library(
     visibility = ["//visibility:public"],
     deps = [
         "//le_planners/planners:common",
-        "//le_planners/proto:example_cc_proto",
+        "//le_planners/proto:config_cc_proto",
         "@glog",
     ],
 )

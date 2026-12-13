@@ -117,8 +117,9 @@ namespace le_planners
         [[nodiscard]] virtual PlannerResult Solve(PlanningProblem& problem, PlannerContext& ctx) = 0;
     };
 
-    /// Factory signature: (packed options message of the planner type).
-    using PlannerRegistry = Registry<Planner, const google::protobuf::Any&>;
+    /// Factory signature: (the planner's config message, a member of RunConfig.planner).
+    using PlannerRegistry = Registry<Planner, const google::protobuf::Message&>;
 }
 
-#define LE_REGISTER_PLANNER(Class, name, description) LE_REGISTER_IN(::le_planners::PlannerRegistry, Class, name, description)
+#define LE_REGISTER_PLANNER(Class, Options, name, description) \
+    LE_REGISTER_IN(::le_planners::PlannerRegistry, Class, Options, name, description)

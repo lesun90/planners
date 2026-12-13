@@ -1,4 +1,4 @@
-// Vehicle model options. Unset fields keep the defaults in the comments.
+// Vehicle models. Unset fields keep the defaults in the comments.
 syntax = "proto3";
 
 package le_planners.config;
@@ -30,4 +30,14 @@ message BulletCarOptions {
   optional double max_engine_force = 1;     // 2500
   optional double max_steering_step = 2;    // 0.2
   optional double max_velocity = 3;         // 8
+}
+
+// The vehicle model of every robot. Unset: snake on follow scenes, else car.
+//   robot { car { max_velocity: 6 } }
+message RobotConfig {
+  oneof model {
+    CarOptions car = 1;
+    SnakeOptions snake = 2;
+    BulletCarOptions bullet_car = 3;        // needs --//:with_bullet
+  }
 }

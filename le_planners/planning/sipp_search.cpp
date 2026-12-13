@@ -15,7 +15,7 @@ namespace le_planners
     class SippSearch : public MultiAgentSearch
     {
     public:
-        explicit SippSearch(const google::protobuf::Any& options) { (void)ResolveOptions(options, config::SippOptions{}); }
+        explicit SippSearch(const google::protobuf::Message& options) { (void)ResolveOptions(options, config::SippOptions{}); }
         algo::MultiAgentSearchFn Bind(const algo::Roadmap& rm) const override
         {
             return [&rm](const algo::MultiAgentQuery& q, algo::Rng& rng) { return algo::Sipp(rm, q, rng); };
@@ -23,4 +23,5 @@ namespace le_planners
     };
 }
 
-LE_REGISTER_SEARCH(le_planners::SippSearch, "sipp", "Safe Interval Path Planning (prioritised)")
+LE_REGISTER_SEARCH(le_planners::SippSearch, le_planners::config::SippOptions,
+                   "sipp", "Safe Interval Path Planning (prioritised)")

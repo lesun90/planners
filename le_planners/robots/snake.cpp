@@ -30,7 +30,7 @@ namespace le_planners
         return o;
     }
 
-    SnakeVehicle::SnakeVehicle(const Scene& scene, const google::protobuf::Any& options) : scene_(&scene)
+    SnakeVehicle::SnakeVehicle(const Scene& scene, const google::protobuf::Message& options) : scene_(&scene)
     {
         const auto o   = ResolveOptions(options, DefaultOptions());
         links_         = o.num_links();
@@ -185,4 +185,5 @@ namespace le_planners
     }
 }
 
-LE_REGISTER_VEHICLE(le_planners::SnakeVehicle, "snake", "Car with n trailer links; 0 links = car of the waypoint-following paper")
+LE_REGISTER_VEHICLE(le_planners::SnakeVehicle, le_planners::config::SnakeOptions,
+                    "snake", "Car with n trailer links; 0 links = car of the waypoint-following paper")

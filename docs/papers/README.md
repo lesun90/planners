@@ -13,9 +13,9 @@ The research planners in le_planners come from these papers. Code comments cite 
 
 | Paper | Code | Planner / config |
 |---|---|---|
-| [IROS14] | `le_planners/algo/region_guided_tree.hpp`, `le_planners/abstraction/prm_abstraction.cpp`, `le_planners/robots/snake.*`, `le_planners/robots/bullet_car.*` | `eplanner` (`configs/eplanner.textproto`) |
+| [IROS14] | `le_planners/algo/region_guided_tree.hpp`, `le_planners/abstraction/prm_abstraction.cpp`, `le_planners/robots/snake.*`, `le_planners/robots/bullet_car.*` | `eplanner` (`configs/eplanner.conf`) |
 | [JETAI16] | `le_planners/tamp/` (INTERACT), `le_planners/tamp/decomposition.*`, `data/tamp/domain.pddl` | `tamp`, `tamp_smap`, `tamp_one` |
-| [ICAPS17] | `le_planners/algo/cooperative_planner.hpp`, `le_planners/algo/robot_agent.hpp`, `le_planners/algo/coop_astar.hpp` | `coop` (`configs/coop.textproto`); original scenes and settings in `configs/coop_icaps17.textproto` and `data/multi_robot_icaps17/` |
+| [ICAPS17] | `le_planners/algo/cooperative_planner.hpp`, `le_planners/algo/robot_agent.hpp`, `le_planners/algo/coop_astar.hpp` | `coop` (`configs/coop.conf`); original scenes and settings in `configs/coop_icaps17.conf` and `data/multi_robot_icaps17/` |
 | [JAIR18] | the [ICAPS17] code, plus `le_planners/algo/sipp.hpp`, `le_planners/planning/pas_search.cpp` (Push and Swap), the PRM seeded per triangle (Algorithm 1), and the Bullet vehicle | `coop`, `coop_sipp`, `coop_pas`, `coop_bullet` |
 
 The baselines compared in [ICAPS17] and [JAIR18] are `rrt`, `centralized`, `priority` and `priority_rrt`. To rerun such comparisons, see [../BENCHMARKING.md](../BENCHMARKING.md).

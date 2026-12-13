@@ -53,9 +53,9 @@ namespace le_planners
 
     static_assert(algo::Vehicle<Vehicle>);
 
-    /// Factory signature: (scene, packed options message of the vehicle type).
-    using VehicleRegistry = Registry<Vehicle, const Scene&, const google::protobuf::Any&>;
+    /// Factory signature: (scene, the vehicle's options message, a member of RobotConfig).
+    using VehicleRegistry = Registry<Vehicle, const Scene&, const google::protobuf::Message&>;
 }
 
-#define LE_REGISTER_VEHICLE(Class, name, description) \
-    LE_REGISTER_IN(::le_planners::VehicleRegistry, Class, name, description)
+#define LE_REGISTER_VEHICLE(Class, Options, name, description) \
+    LE_REGISTER_IN(::le_planners::VehicleRegistry, Class, Options, name, description)

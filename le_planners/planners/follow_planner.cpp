@@ -2,7 +2,7 @@
 #include "le_planners/algo/follow_tube.hpp"
 #include "le_planners/robots/snake.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/follow.pb.h"
 
 #include <glog/logging.h>
 
@@ -12,9 +12,9 @@ namespace le_planners::planners
     class FollowPlanner : public Planner
     {
     public:
-        explicit FollowPlanner(const google::protobuf::Any& options)
+        explicit FollowPlanner(const google::protobuf::Message& options)
         {
-            config::FollowOptions d;
+            config::FollowConfig d;
             d.set_reach_tolerance(1.0);
             d.set_weight_base(100000000.0);
             d.set_select_penalty(0.99);
@@ -52,8 +52,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::FollowOptions opt_;
+        config::FollowConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::FollowPlanner, "follow", "Waypoint following inside tubes")
+LE_REGISTER_PLANNER(le_planners::planners::FollowPlanner, le_planners::config::FollowConfig,
+                    "follow", "Waypoint following inside tubes")

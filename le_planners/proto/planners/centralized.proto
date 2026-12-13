@@ -1,0 +1,16 @@
+// Config of the "centralized" planner: centralised planner in the composite space of all robots.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/robots.proto";
+import "le_planners/proto/abstraction.proto";
+
+message CentralizedConfig {
+  RobotConfig robot = 1;
+  AbstractionConfig abstraction = 2;          // unset: tri
+  optional int32 min_steps = 10;              // 20
+  optional int32 max_steps = 11;              // 100
+  optional double robot_min_distance = 12;    // 5
+}

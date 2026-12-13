@@ -9,4 +9,4 @@ cd "$(dirname "$0")/.."
 name="${1:?usage: docker_bench.sh <benchmark name> [le_bench flags]}"
 shift
 mkdir -p out
-docker compose -f docker/compose.yaml run --rm bench --bench="benchmarks/${name}.textproto" "$@"
+docker compose -f docker/compose.yaml run --rm bench --bench="benchmarks/${name}.conf" "$@"

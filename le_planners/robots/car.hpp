@@ -47,7 +47,7 @@ namespace le_planners
             kDim
         };
 
-        CarVehicle(const Scene& scene, const google::protobuf::Any& options);
+        CarVehicle(const Scene& scene, const google::protobuf::Message& options);
         CarVehicle(const Scene& scene, CarParams p);
 
         [[nodiscard]] State  GetState() const override { return s_; }

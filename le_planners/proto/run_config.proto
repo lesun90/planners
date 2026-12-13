@@ -1,28 +1,53 @@
-// Top-level configuration of one le_demo run.
+// Top-level configuration of one le_demo run, written in protobuf text format
+// (configs/*.conf):
+//
+//   name: "coop"
+//   scene { multi_robot { scene_file: "..." query_file: "..." } }
+//   coop { search { sipp {} } min_steps: 30 }
+//
+// Visualisation is not part of the config: it is chosen on the command line.
 syntax = "proto3";
 
 package le_planners.config;
 
 import "le_planners/proto/common.proto";
+import "le_planners/proto/planners/centralized.proto";
+import "le_planners/proto/planners/coop.proto";
+import "le_planners/proto/planners/coord.proto";
+import "le_planners/proto/planners/discrete.proto";
+import "le_planners/proto/planners/eplanner.proto";
+import "le_planners/proto/planners/follow.proto";
+import "le_planners/proto/planners/gplanner.proto";
+import "le_planners/proto/planners/priority.proto";
+import "le_planners/proto/planners/priority_rrt.proto";
+import "le_planners/proto/planners/rrt.proto";
+import "le_planners/proto/planners/straight_line.proto";
+import "le_planners/proto/planners/tamp.proto";
 
 message RunConfig {
   optional string name = 1;
   optional uint64 seed = 2;                 // default 1
   Termination termination = 3;
-  Visualization viz = 4;
-  SceneSource scene = 5;
-  ComponentConfig planner = 6;
-  ComponentConfig robot = 7;                // vehicle model used by every robot
-  ComponentConfig abstraction = 8;          // "prm" | "tri" (planners that need one)
-  ComponentConfig search = 9;               // "coop_astar" | "sipp" | "pas" (multi-robot)
-}
-
-message Visualization {
-  // none | connect | save | spawn | serve.  The command line --viz overrides it.
-  optional string mode = 1;
-  optional string address = 2;              // for connect, e.g. "rerun+http://host.docker.internal:9876/proxy"
-  optional string save_path = 3;            // for save
-  optional int32 tree_batch = 4;            // log tree edges every N vertices (default 200)
+  SceneSource scene = 4;
+  // The planner and its config (robot, abstraction, search and options). The
+  // field name is the planner's registered name (le_demo --list). A config
+  // without a planner is a scene: give the planner on the command line.
+  oneof planner {
+    RrtConfig rrt = 10;
+    EPlannerConfig eplanner = 11;
+    FollowConfig follow = 12;
+    CoopConfig coop = 13;
+    CoordConfig coord = 14;
+    PriorityConfig priority = 15;
+    PriorityRrtConfig priority_rrt = 16;
+    CentralizedConfig centralized = 17;
+    GPlannerConfig gplanner = 18;
+    DiscreteConfig discrete = 19;
+    TampConfig tamp = 20;
+    TampConfig tamp_smap = 21;
+    TampConfig tamp_one = 22;
+    StraightLineConfig straight_line = 23;
+  }
 }
 
 // Where the workspace comes from: scene files in data/.

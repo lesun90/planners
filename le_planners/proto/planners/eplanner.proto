@@ -1,0 +1,19 @@
+// Config of the "eplanner" planner: single-robot tree guided by the abstraction (JAIR'18).
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+import "le_planners/proto/robots.proto";
+import "le_planners/proto/abstraction.proto";
+
+message EPlannerConfig {
+  RobotConfig robot = 1;
+  AbstractionConfig abstraction = 2;          // unset: prm
+  ExtendOptions extend = 10;
+  optional double goal_bias = 11;             // 0.05
+  optional double select_penalty = 12;        // 0.85
+  optional double heuristic_exponent = 13;    // 8
+  optional double prob_select_nearest = 14;   // 0.9
+}

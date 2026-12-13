@@ -27,7 +27,7 @@ namespace le_planners
         [[nodiscard]] virtual std::string   TypeName() const = 0;
     };
 
-    using AbstractionRegistry = Registry<Abstraction, const google::protobuf::Any&>;
+    using AbstractionRegistry = Registry<Abstraction, const google::protobuf::Message&>;
 
     /// Builds the roadmap and its goal data for the scene's goals. Returns the
     /// goal region of each robot.
@@ -57,5 +57,5 @@ namespace le_planners
     };
 }
 
-#define LE_REGISTER_ABSTRACTION(Class, name, description) \
-    LE_REGISTER_IN(::le_planners::AbstractionRegistry, Class, name, description)
+#define LE_REGISTER_ABSTRACTION(Class, Options, name, description) \
+    LE_REGISTER_IN(::le_planners::AbstractionRegistry, Class, Options, name, description)

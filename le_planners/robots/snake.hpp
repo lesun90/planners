@@ -25,7 +25,7 @@ namespace le_planners
             kLinks
         };
 
-        SnakeVehicle(const Scene& scene, const google::protobuf::Any& options);
+        SnakeVehicle(const Scene& scene, const google::protobuf::Message& options);
         static config::SnakeOptions DefaultOptions();
 
         [[nodiscard]] State  GetState() const override { return s_; }

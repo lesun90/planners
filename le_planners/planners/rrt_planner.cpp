@@ -1,7 +1,7 @@
 // Kinodynamic RRT.
 #include "le_planners/algo/rrt.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/rrt.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class RrtPlanner : public Planner
     {
     public:
-        explicit RrtPlanner(const google::protobuf::Any& options)
+        explicit RrtPlanner(const google::protobuf::Message& options)
         {
-            config::RrtOptions d;
+            config::RrtConfig d;
             d.set_goal_bias(0.05);
             opt_ = ResolveOptions(options, d);
         }
@@ -36,8 +36,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::RrtOptions opt_;
+        config::RrtConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::RrtPlanner, "rrt", "Kinodynamic RRT with PID steering")
+LE_REGISTER_PLANNER(le_planners::planners::RrtPlanner, le_planners::config::RrtConfig,
+                    "rrt", "Kinodynamic RRT with PID steering")

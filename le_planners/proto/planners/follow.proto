@@ -1,0 +1,17 @@
+// Config of the "follow" planner: waypoint following inside a reserved tube.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/robots.proto";
+
+message FollowConfig {
+  RobotConfig robot = 1;
+  optional double reach_tolerance = 10;       // 1.0
+  optional double weight_base = 11;           // 1e8
+  optional double select_penalty = 12;        // 0.99
+  optional double prob_select_nearest = 13;   // 0.9
+  optional int32 extend_min_steps = 14;       // 40
+  optional int32 extend_max_steps = 15;       // 80
+}

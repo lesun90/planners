@@ -1,0 +1,13 @@
+// Config of the "straight_line" planner: the example of docs/ADDING_A_PLANNER.md,
+// which steers straight at the goal and stops at the first collision.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/robots.proto";
+
+message StraightLineConfig {
+  RobotConfig robot = 1;
+  optional int32 max_steps = 10;              // 2000
+}

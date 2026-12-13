@@ -37,7 +37,7 @@ namespace le_planners::bench
     /// Reads and validates a benchmark file. Throws ConfigError.
     [[nodiscard]] config::BenchConfig LoadBenchConfig(const std::string& path);
 
-    /// Builds the run list and writes <out_dir>/configs/<planner>__<scene>.textproto.
+    /// Builds the run list and writes <out_dir>/configs/<planner>__<scene>.conf.
     ///
     /// Run order interleaves the planners: for each seed, for each scene, every
     /// planner once. An interrupted benchmark then has comparable data for all

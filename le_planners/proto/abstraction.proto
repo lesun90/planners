@@ -25,3 +25,12 @@ message PrmAbstractionOptions {
   optional int32 max_repair_rounds = 6;     // 1000
   NearestNeighborBackend nearest_neighbors = 7;
 }
+
+// The discrete abstraction a planner builds. Unset: the planner's default.
+//   abstraction { tri { max_area: 50 } }
+message AbstractionConfig {
+  oneof type {
+    PrmAbstractionOptions prm = 1;
+    TriAbstractionOptions tri = 2;
+  }
+}

@@ -1,7 +1,7 @@
 // Composite-space RRT baseline.
 #include "le_planners/algo/centralized_planner.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/centralized.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class CentralizedPlanner : public Planner
     {
     public:
-        explicit CentralizedPlanner(const google::protobuf::Any& options)
+        explicit CentralizedPlanner(const google::protobuf::Message& options)
         {
-            config::CentralizedOptions d;
+            config::CentralizedConfig d;
             d.set_min_steps(20);
             d.set_max_steps(100);
             d.set_robot_min_distance(5);
@@ -25,7 +25,7 @@ namespace le_planners::planners
             RequireRobots(p, "centralized", false);
             WireMetrics(p, ctx);
             const auto start  = std::chrono::steady_clock::now();
-            const auto rm     = BuildRoadmap(p, ctx, "tri");
+            const auto rm     = BuildRoadmap(opt_.abstraction(), p, ctx, "tri");
             auto       agents = MakeAgents(p, rm);
             algo::CentralizedPlanner<Vehicle> planner(
                 agents, {.min_steps = opt_.min_steps(), .max_steps = opt_.max_steps(), .robot_min_dist = opt_.robot_min_distance()});
@@ -37,8 +37,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::CentralizedOptions opt_;
+        config::CentralizedConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::CentralizedPlanner, "centralized", "Composite-space RRT baseline")
+LE_REGISTER_PLANNER(le_planners::planners::CentralizedPlanner, le_planners::config::CentralizedConfig,
+                    "centralized", "Composite-space RRT baseline")

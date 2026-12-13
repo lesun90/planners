@@ -8,7 +8,7 @@ namespace le_planners
     class CoopAStarSearch : public MultiAgentSearch
     {
     public:
-        explicit CoopAStarSearch(const google::protobuf::Any& options)
+        explicit CoopAStarSearch(const google::protobuf::Message& options)
         {
             config::CoopAStarOptions d;
             d.set_depth(5);
@@ -27,4 +27,5 @@ namespace le_planners
     };
 }
 
-LE_REGISTER_SEARCH(le_planners::CoopAStarSearch, "coop_astar", "Windowed Cooperative A* (randomised priorities)")
+LE_REGISTER_SEARCH(le_planners::CoopAStarSearch, le_planners::config::CoopAStarOptions,
+                   "coop_astar", "Windowed Cooperative A* (randomised priorities)")

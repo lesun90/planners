@@ -1,7 +1,7 @@
 // Discrete multi-agent paths only, no dynamics.
 #include "le_planners/algo/multi_agent.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/discrete.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,15 +11,15 @@ namespace le_planners::planners
     class DiscretePlanner : public Planner
     {
     public:
-        explicit DiscretePlanner(const google::protobuf::Any& options) { (void)ResolveOptions(options, config::DiscreteOptions{}); }
+        explicit DiscretePlanner(const google::protobuf::Message& options) : opt_(ResolveOptions(options, config::DiscreteConfig{})) {}
 
         PlannerResult Solve(PlanningProblem& p, PlannerContext& ctx) override
         {
             RequireRobots(p, "discrete", false);
             const auto                        start = std::chrono::steady_clock::now();
-            const auto                        rm    = BuildRoadmap(p, ctx, "prm");
+            const auto                        rm    = BuildRoadmap(opt_.abstraction(), p, ctx, "prm");
             std::unique_ptr<MultiAgentSearch> search;
-            const auto                        fn = BindSearch(p, rm, search);
+            const auto                        fn = BindSearch(opt_.search(), rm, search);
             algo::MultiAgentQuery             q;
             for(std::size_t r = 0; r < p.vehicles.size(); ++r)
             {
@@ -53,7 +53,11 @@ namespace le_planners::planners
             r.discrete_paths = std::move(paths);
             return r;
         }
+
+    private:
+        config::DiscreteConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::DiscretePlanner, "discrete", "Discrete multi-agent paths on the roadmap only")
+LE_REGISTER_PLANNER(le_planners::planners::DiscretePlanner, le_planners::config::DiscreteConfig,
+                    "discrete", "Discrete multi-agent paths on the roadmap only")

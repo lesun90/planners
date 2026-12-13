@@ -27,7 +27,7 @@ def load(path):
 def time_limit(path):
     """max_seconds from the saved benchmark, or None."""
     try:
-        with open(os.path.join(path, "bench.textproto")) as f:
+        with open(os.path.join(path, "bench.conf")) as f:
             for line in f:
                 line = line.strip()
                 if line.startswith("max_seconds:"):

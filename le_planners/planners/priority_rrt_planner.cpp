@@ -1,7 +1,7 @@
 // Prioritised planning with RRT.
 #include "le_planners/algo/priority_rrt_planner.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/priority_rrt.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class PriorityRrtPlanner : public Planner
     {
     public:
-        explicit PriorityRrtPlanner(const google::protobuf::Any& options)
+        explicit PriorityRrtPlanner(const google::protobuf::Message& options)
         {
-            config::PriorityRrtOptions d;
+            config::PriorityRrtConfig d;
             d.set_reserve_clearance(5);
             d.set_goal_clearance(5);
             opt_ = ResolveOptions(options, d);
@@ -24,7 +24,7 @@ namespace le_planners::planners
             RequireRobots(p, "priority_rrt", false);
             WireMetrics(p, ctx);
             const auto               start  = std::chrono::steady_clock::now();
-            const auto               rm     = BuildRoadmap(p, ctx, "tri");
+            const auto               rm     = BuildRoadmap(opt_.abstraction(), p, ctx, "tri");
             auto                     agents = MakeAgents(p, rm);
             algo::PriorityRrtOptions o;
             o.reserve_clearance = opt_.reserve_clearance();
@@ -37,8 +37,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::PriorityRrtOptions opt_;
+        config::PriorityRrtConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::PriorityRrtPlanner, "priority_rrt", "Prioritised planning with RRT")
+LE_REGISTER_PLANNER(le_planners::planners::PriorityRrtPlanner, le_planners::config::PriorityRrtConfig,
+                    "priority_rrt", "Prioritised planning with RRT")

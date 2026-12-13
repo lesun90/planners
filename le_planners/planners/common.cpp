@@ -4,24 +4,23 @@
 
 namespace le_planners::planners
 {
-    algo::Roadmap BuildRoadmap(const PlanningProblem& p, PlannerContext& ctx, const std::string& default_type)
+    algo::Roadmap BuildRoadmap(const config::AbstractionConfig& config, const PlanningProblem& p, PlannerContext& ctx,
+                               const std::string& default_type)
     {
-        const auto& c    = p.config.abstraction();
-        const auto  type = c.type().empty() ? default_type : c.type();
-        auto        abs  = AbstractionRegistry::Instance().Create(type, c.options());
-        auto        rm   = BuildRoadmapForScene(*abs, p.scene, ctx.rng, &ctx.metrics);
+        const auto sel = Selected(config, default_type);
+        auto       abs = AbstractionRegistry::Instance().Create(sel.name, *sel.options);
+        auto       rm  = BuildRoadmapForScene(*abs, p.scene, ctx.rng, &ctx.metrics);
         if(!ctx.listeners.Empty())
-            ctx.listeners.OnRoadmap(rm, type);
+            ctx.listeners.OnRoadmap(rm, sel.name);
         return rm;
     }
 
-    algo::MultiAgentSearchFn BindSearch(const PlanningProblem& p, const algo::Roadmap& roadmap,
+    algo::MultiAgentSearchFn BindSearch(const config::SearchConfig& config, const algo::Roadmap& roadmap,
                                         std::unique_ptr<MultiAgentSearch>& holder)
     {
-        const auto& c    = p.config.search();
-        const auto  type = c.type().empty() ? std::string("coop_astar") : c.type();
-        holder           = SearchRegistry::Instance().Create(type, c.options());
-        LOG(INFO) << "multi-agent search: " << type;
+        const auto sel = Selected(config, "coop_astar");
+        holder         = SearchRegistry::Instance().Create(sel.name, *sel.options);
+        LOG(INFO) << "multi-agent search: " << sel.name;
         return holder->Bind(roadmap);
     }
 

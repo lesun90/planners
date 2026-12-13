@@ -24,7 +24,7 @@ namespace le_planners
     class TriAbstraction : public Abstraction
     {
     public:
-        explicit TriAbstraction(const google::protobuf::Any& options) : opt_(ResolveOptions(options, Defaults())) {}
+        explicit TriAbstraction(const google::protobuf::Message& options) : opt_(ResolveOptions(options, Defaults())) {}
 
         algo::Roadmap Build(const Scene& scene, algo::Rng&, algo::Metrics*) override
         {
@@ -90,4 +90,5 @@ namespace le_planners
     };
 }
 
-LE_REGISTER_ABSTRACTION(le_planners::TriAbstraction, "tri", "Constrained Delaunay triangulation of free space")
+LE_REGISTER_ABSTRACTION(le_planners::TriAbstraction, le_planners::config::TriAbstractionOptions,
+                        "tri", "Constrained Delaunay triangulation of free space")

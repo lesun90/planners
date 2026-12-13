@@ -1,5 +1,5 @@
 # docker compose -f docker/compose.yaml run --rm dev        (shell with Bazel)
-# docker compose -f docker/compose.yaml run --rm demo --config=configs/rrt.textproto --viz=save
+# docker compose -f docker/compose.yaml run --rm demo --config=configs/rrt.conf --viz=save
 name: le_planners
 
 x-common: &common
@@ -35,7 +35,7 @@ services:
       target: runtime
     image: le_planners:runtime
 
-  # docker compose -f docker/compose.yaml run --rm bench --bench=benchmarks/smoke.textproto
+  # docker compose -f docker/compose.yaml run --rm bench --bench=benchmarks/smoke.conf
   bench:
     <<: *common
     image: le_planners:runtime

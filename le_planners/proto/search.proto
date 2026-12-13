@@ -11,3 +11,13 @@ message CoopAStarOptions {
 message SippOptions {}
 
 message PushAndSwapOptions {}
+
+// The multi-agent search over the abstraction. Unset: coop_astar.
+//   search { sipp {} }
+message SearchConfig {
+  oneof type {
+    CoopAStarOptions coop_astar = 1;
+    SippOptions sipp = 2;
+    PushAndSwapOptions pas = 3;
+  }
+}

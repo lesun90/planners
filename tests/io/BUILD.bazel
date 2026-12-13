@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_test")
+
+cc_test(
+    name = "overrides_test",
+    size = "small",
+    srcs = ["overrides_test.cpp"],
+    deps = [
+        "//le_planners/core",
+        "//le_planners/io",
+        "//le_planners/proto:config_cc_proto",
+        "//tests/algo:test_main",
+        "@googletest//:gtest",
+    ],
+)

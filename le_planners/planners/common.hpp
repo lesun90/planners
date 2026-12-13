@@ -1,6 +1,6 @@
 #pragma once
 // Glue shared by the planner adapters: roadmap / search construction from the
-// RunConfig, agents for team planners, and listener hooks.
+// planner's config, agents for team planners, and listener hooks.
 
 #include "le_planners/abstraction/abstraction.hpp"
 #include "le_planners/algo/robot_agent.hpp"
@@ -8,7 +8,9 @@
 #include "le_planners/algo/tree.hpp"
 #include "le_planners/planning/planner.hpp"
 #include "le_planners/planning/search.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/abstraction.pb.h"
+#include "le_planners/proto/common.pb.h"
+#include "le_planners/proto/search.pb.h"
 
 #include <chrono>
 #include <memory>
@@ -19,11 +21,12 @@ namespace le_planners::planners
 {
     using Agents = std::vector<algo::RobotAgent<Vehicle>>;
 
-    /// Roadmap from the run's `abstraction` component (or `default_type`), with goal data.
-    algo::Roadmap BuildRoadmap(const PlanningProblem& p, PlannerContext& ctx, const std::string& default_type);
+    /// Roadmap of the abstraction selected in `config` (or `default_type`), with goal data.
+    algo::Roadmap BuildRoadmap(const config::AbstractionConfig& config, const PlanningProblem& p, PlannerContext& ctx,
+                               const std::string& default_type);
 
-    /// Multi-agent search from the run's `search` component (default "coop_astar").
-    algo::MultiAgentSearchFn BindSearch(const PlanningProblem& p, const algo::Roadmap& roadmap,
+    /// Multi-agent search selected in `config` (default "coop_astar").
+    algo::MultiAgentSearchFn BindSearch(const config::SearchConfig& config, const algo::Roadmap& roadmap,
                                         std::unique_ptr<MultiAgentSearch>& holder);
 
     /// One RobotAgent per vehicle (goal = scene goal of that robot).

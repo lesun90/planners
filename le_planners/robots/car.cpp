@@ -41,7 +41,7 @@ namespace le_planners
         return p;
     }
 
-    CarVehicle::CarVehicle(const Scene& scene, const google::protobuf::Any& options)
+    CarVehicle::CarVehicle(const Scene& scene, const google::protobuf::Message& options)
         : CarVehicle(scene, CarParams::FromOptions(ResolveOptions(options, CarParams::DefaultOptions())))
     {
     }
@@ -198,4 +198,4 @@ namespace le_planners
     double CarVehicle::ClearanceAt(const Cfg& c) const { return scene_->Distance(collision_box_.Transformed(c)); }
 }
 
-LE_REGISTER_VEHICLE(le_planners::CarVehicle, "car", "2nd-order car with PID steering")
+LE_REGISTER_VEHICLE(le_planners::CarVehicle, le_planners::config::CarOptions, "car", "2nd-order car with PID steering")

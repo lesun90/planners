@@ -9,27 +9,14 @@ proto_library(
         "abstraction.proto",
         "bench.proto",
         "common.proto",
-        "planners.proto",
         "result.proto",
         "robots.proto",
         "run_config.proto",
         "search.proto",
-    ],
-    deps = ["@protobuf//:any_proto"],
+    ] + glob(["planners/*.proto"]),  # one file per planner
 )
 
 cc_proto_library(
     name = "config_cc_proto",
     deps = [":config_proto"],
-)
-
-# Example of a planner defining its options in its own .proto (docs/ADDING_A_PLANNER.md).
-proto_library(
-    name = "example_proto",
-    srcs = ["example.proto"],
-)
-
-cc_proto_library(
-    name = "example_cc_proto",
-    deps = [":example_proto"],
 )

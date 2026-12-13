@@ -45,7 +45,7 @@ namespace le_planners
     class PrmAbstraction : public Abstraction
     {
     public:
-        explicit PrmAbstraction(const google::protobuf::Any& options)
+        explicit PrmAbstraction(const google::protobuf::Message& options)
             : opt_(ResolveOptions(options, Defaults())),
               nn_options_{.backend = opt_.nearest_neighbors() == config::NN_LINEAR ? algo::NnBackend::kLinear
                                                                                   : algo::NnBackend::kGnat}
@@ -352,4 +352,5 @@ namespace le_planners
     };
 }
 
-LE_REGISTER_ABSTRACTION(le_planners::PrmAbstraction, "prm", "PRM seeded per triangle")
+LE_REGISTER_ABSTRACTION(le_planners::PrmAbstraction, le_planners::config::PrmAbstractionOptions,
+                        "prm", "PRM seeded per triangle")

@@ -1,22 +1,22 @@
-// Action-and-motion planner (JETAI'16) adapter: modes new (default), smap, one.
+// Action-and-motion planner (JETAI'16) adapter: planners tamp (mode "new"), tamp_smap and tamp_one.
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/tamp.pb.h"
 #include "le_planners/tamp/tamp_planner.hpp"
 
 #include <glog/logging.h>
 
 #include <fstream>
 #include <sstream>
+#include <utility>
 
 namespace le_planners::planners
 {
     class TampPlannerAdapter : public Planner
     {
     public:
-        TampPlannerAdapter(const google::protobuf::Any& options, const std::string& default_mode)
+        TampPlannerAdapter(const google::protobuf::Message& options, std::string mode) : mode_(std::move(mode))
         {
-            config::TampOptions d;
-            d.set_mode(default_mode);
+            config::TampConfig d;
             d.set_search_alias("seq-opt-fdss-1");
             d.set_domain_file("data/tamp/domain.pddl");
             opt_ = ResolveOptions(options, d);
@@ -32,7 +32,7 @@ namespace le_planners::planners
             std::ifstream     dom(p.resolve_path(opt_.domain_file()));
             std::stringstream domain;
             domain << dom.rdbuf();
-            tamp::TampOptions o{.mode = tamp::ParseMode(opt_.mode()), .domain_pddl = domain.str()};
+            tamp::TampOptions o{.mode = tamp::ParseMode(mode_), .domain_pddl = domain.str()};
 
             tamp::TampPlanner planner(std::move(problem),
                                       std::make_unique<tamp::FastDownward>(opt_.fast_downward(), opt_.search_alias()), o);
@@ -59,29 +59,33 @@ namespace le_planners::planners
                 for(std::size_t i = 0; i < prob.objects.size(); ++i)
                     tracks[i].cfgs.push_back(planner.ObjectPose(step.state, static_cast<int>(i), step.attached));
             }
-            auto r   = Finish("tamp_" + opt_.mode(), status, std::move(sol), p, ctx, start);
+            auto r   = Finish("tamp_" + mode_, status, std::move(sol), p, ctx, start);
             r.tracks = std::move(tracks);
             return r;
         }
 
     private:
-        config::TampOptions opt_;
+        std::string        mode_;  // new | smap | one
+        config::TampConfig opt_;
     };
 
     struct TampNew : TampPlannerAdapter
     {
-        explicit TampNew(const google::protobuf::Any& o) : TampPlannerAdapter(o, "new") {}
+        explicit TampNew(const google::protobuf::Message& o) : TampPlannerAdapter(o, "new") {}
     };
     struct TampSmap : TampPlannerAdapter
     {
-        explicit TampSmap(const google::protobuf::Any& o) : TampPlannerAdapter(o, "smap") {}
+        explicit TampSmap(const google::protobuf::Message& o) : TampPlannerAdapter(o, "smap") {}
     };
     struct TampOne : TampPlannerAdapter
     {
-        explicit TampOne(const google::protobuf::Any& o) : TampPlannerAdapter(o, "one") {}
+        explicit TampOne(const google::protobuf::Message& o) : TampPlannerAdapter(o, "one") {}
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::TampNew, "tamp", "Action-and-motion planning guided by PDDL plans (JETAI'16)")
-LE_REGISTER_PLANNER(le_planners::planners::TampSmap, "tamp_smap", "TAMP, SMAP variant")
-LE_REGISTER_PLANNER(le_planners::planners::TampOne, "tamp_one", "TAMP, single fixed action plan variant")
+LE_REGISTER_PLANNER(le_planners::planners::TampNew, le_planners::config::TampConfig,
+                    "tamp", "Action-and-motion planning guided by PDDL plans (JETAI'16)")
+LE_REGISTER_PLANNER(le_planners::planners::TampSmap, le_planners::config::TampConfig,
+                    "tamp_smap", "TAMP, SMAP variant")
+LE_REGISTER_PLANNER(le_planners::planners::TampOne, le_planners::config::TampConfig,
+                    "tamp_one", "TAMP, single fixed action plan variant")

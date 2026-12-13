@@ -56,7 +56,7 @@ namespace le_planners
         }
     };
 
-    BulletCarVehicle::BulletCarVehicle(const Scene& scene, const google::protobuf::Any& options)
+    BulletCarVehicle::BulletCarVehicle(const Scene& scene, const google::protobuf::Message& options)
         : scene_(&scene), world_(std::make_unique<World>())
     {
         config::BulletCarOptions defaults;
@@ -370,4 +370,5 @@ namespace le_planners
     std::vector<Polygon> BulletCarVehicle::Footprint(const Cfg& c) const { return {footprint_.Transformed(c)}; }
 }
 
-LE_REGISTER_VEHICLE(le_planners::BulletCarVehicle, "bullet_car", "Bullet raycast vehicle")
+LE_REGISTER_VEHICLE(le_planners::BulletCarVehicle, le_planners::config::BulletCarOptions,
+                    "bullet_car", "Bullet raycast vehicle")

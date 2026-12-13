@@ -31,7 +31,7 @@ namespace le_planners
     class BulletCarVehicle : public Vehicle
     {
     public:
-        BulletCarVehicle(const Scene& scene, const google::protobuf::Any& options);
+        BulletCarVehicle(const Scene& scene, const google::protobuf::Message& options);
         ~BulletCarVehicle() override;
         BulletCarVehicle(const BulletCarVehicle&)            = delete;
         BulletCarVehicle& operator=(const BulletCarVehicle&) = delete;

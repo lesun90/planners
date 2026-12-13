@@ -17,7 +17,8 @@ namespace le_planners
         [[nodiscard]] virtual algo::MultiAgentSearchFn Bind(const algo::Roadmap& roadmap) const = 0;
     };
 
-    using SearchRegistry = Registry<MultiAgentSearch, const google::protobuf::Any&>;
+    using SearchRegistry = Registry<MultiAgentSearch, const google::protobuf::Message&>;
 }
 
-#define LE_REGISTER_SEARCH(Class, name, description) LE_REGISTER_IN(::le_planners::SearchRegistry, Class, name, description)
+#define LE_REGISTER_SEARCH(Class, Options, name, description) \
+    LE_REGISTER_IN(::le_planners::SearchRegistry, Class, Options, name, description)

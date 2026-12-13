@@ -1,12 +1,15 @@
 // le_demo: run any registered planner on a scene described by a protobuf
-// text-format config.
+// config: le_planners.config.RunConfig in text format (configs/*.conf).
 //
-//   le_demo --config=configs/rrt.textproto
-//   le_demo --config=configs/coop.textproto --planner=coord --seed=3 --time=30
-//   le_demo --config=configs/coop.textproto --viz=connect     (Rerun viewer on the host)
+//   le_demo --config=configs/rrt.conf
+//   le_demo --config=configs/scenarios/case1.conf --planner=coord --seed=3 --time=30
+//   le_demo --config=configs/coop.conf --viz=connect           (Rerun viewer on the host)
+//   le_demo --config=configs/rrt.conf goal_bias=0.2 robot.car.max_velocity=6   (change fields)
 //   le_demo --list
+//   le_demo --describe=rrt                                     (fields of a planner or component)
 #include "le_planners/abstraction/abstraction.hpp"
 #include "le_planners/io/loaders.hpp"
+#include "le_planners/io/overrides.hpp"
 #include "le_planners/io/paths.hpp"
 #include "le_planners/planning/planner.hpp"
 #include "le_planners/planning/search.hpp"
@@ -25,27 +28,32 @@
 #include <atomic>
 #include <csignal>
 #include <cstdint>
-#include <memory>
-#include <iomanip>
 #include <fstream>
+#include <iomanip>
 #include <iostream>
 #include <limits>
+#include <memory>
+#include <set>
 #include <sstream>
 #include <string>
+#include <utility>
 
-DEFINE_string(config, "", "Run configuration (protobuf text format), e.g. configs/rrt.textproto");
-DEFINE_string(planner, "", "Override the planner type of the config (see --list)");
+DEFINE_string(config, "", "Run configuration (le_planners.config.RunConfig, text format), e.g. configs/rrt.conf");
+DEFINE_string(planner, "", "Planner to run, for a config that selects none (a scene, configs/scenarios/); see --list");
 DEFINE_int64(seed, -1, "Random seed (default: config seed, else 1)");
 DEFINE_double(time, -1, "Time limit in seconds (default: config, else 60)");
 DEFINE_int64(max_iterations, -1, "Iteration limit (default: config, else unlimited)");
 DEFINE_bool(deterministic, false,
             "Ignore the time limit, so the result depends only on the seed and the iteration limit "
             "(needs --max_iterations or termination.max_iterations). Same as termination.deterministic");
-DEFINE_string(viz, "", "Visualisation: none | spawn | connect | save (default: config, else none)");
+DEFINE_string(viz, "none", "Visualisation: none | spawn | connect | save");
 DEFINE_string(viz_addr, "", "Rerun viewer address for --viz=connect (default: $LE_RERUN_ADDR)");
-DEFINE_string(viz_save, "", "Output .rrd file for --viz=save");
+DEFINE_string(viz_save, "", "Output .rrd file for --viz=save (default: out/<planner>.rrd)");
+DEFINE_int32(viz_tree_batch, 200, "Log tree edges every N vertices");
 DEFINE_string(result, "", "Also write the run's result (le_planners.config.RunResult, text format) to this file (used by le_bench)");
 DEFINE_bool(list, false, "List registered planners, vehicles, abstractions and searches, then exit");
+DEFINE_string(describe, "", "Print the config message of a planner or component (see --list), then exit");
+DEFINE_bool(print_config, false, "Print the run configuration after the command-line changes, then exit");
 
 namespace
 {
@@ -56,7 +64,97 @@ namespace
     {
         std::cout << title << ":\n";
         for(const auto* e : Registry::Instance().List())
-            std::cout << "  " << std::left << std::setw(16) << e->name << e->description << "\n";
+            std::cout << "  " << std::left << std::setw(16) << e->name << std::setw(30) << e->options()->name()
+                      << e->description << "\n";
+    }
+
+    namespace pb = google::protobuf;
+
+    /// Checks that every registration of `Registry` names a member of `oneof`
+    /// and reads that member's message. (A member without a registration is a
+    /// component left out of this build, e.g. tamp without fast-downward.)
+    template <typename Registry>
+    void CheckRegistrations(const pb::OneofDescriptor& oneof, const char* what)
+    {
+        for(const auto* e : Registry::Instance().List())
+        {
+            const pb::FieldDescriptor* field = oneof.containing_type()->FindFieldByName(e->name);
+            if(field == nullptr || field->containing_oneof() != &oneof)
+                throw std::logic_error(std::string(what) + " '" + e->name + "' is registered but " +
+                                       std::string(oneof.full_name()) + " has no member of that name");
+            if(field->message_type() != e->options())
+                throw std::logic_error(std::string(what) + " '" + e->name + "' is registered with " +
+                                       std::string(e->options()->full_name()) + " but " + std::string(oneof.full_name()) +
+                                       "." + e->name + " is a " + std::string(field->message_type()->full_name()));
+        }
+    }
+
+    void CheckRegistrations()
+    {
+        using namespace le_planners;
+        CheckRegistrations<PlannerRegistry>(*config::RunConfig::descriptor()->FindOneofByName("planner"), "planner");
+        CheckRegistrations<VehicleRegistry>(*config::RobotConfig::descriptor()->oneof_decl(0), "vehicle");
+        CheckRegistrations<AbstractionRegistry>(*config::AbstractionConfig::descriptor()->oneof_decl(0), "abstraction");
+        CheckRegistrations<SearchRegistry>(*config::SearchConfig::descriptor()->oneof_decl(0), "search");
+    }
+
+    /// Creates the component `sel` names, with a clear error if this build left it out.
+    template <typename Registry, typename... Args>
+    auto Create(const char* what, const le_planners::Selection& sel, Args&&... args)
+    {
+        if(!Registry::Instance().Has(sel.name))
+            throw le_planners::ConfigError(std::string(what) + " '" + sel.name +
+                                           "' is not built into this le_demo (see --list; tamp needs "
+                                           "--//:with_fast_downward, bullet_car --//:with_bullet)");
+        return Registry::Instance().Create(sel.name, std::forward<Args>(args)..., *sel.options);
+    }
+
+    /// Prints `d` and the messages its fields use, each once.
+    void PrintMessage(const pb::Descriptor* d, std::set<const pb::Descriptor*>& done)
+    {
+        if(!done.insert(d).second)
+            return;
+        std::cout << d->DebugString();
+        for(int i = 0; i < d->field_count(); ++i)
+        {
+            if(const auto* m = d->field(i)->message_type())
+                PrintMessage(m, done);
+            if(const auto* e = d->field(i)->enum_type(); e != nullptr && e->containing_type() == nullptr)
+                std::cout << e->DebugString();
+        }
+    }
+
+    /// Prints the config message of the planner or components named `name`.
+    int Describe(const std::string& name)
+    {
+        using namespace le_planners;
+        bool       found = false;
+        const auto print = [&](const auto* entry, const std::string& header)
+        {
+            if(entry == nullptr)
+                return;
+            std::cout << header << "\n# Unset fields keep the defaults in the comments of " << entry->options()->file()->name()
+                      << ".\n";
+            std::set<const pb::Descriptor*> done;
+            PrintMessage(entry->options(), done);
+            std::cout << "\n";
+            found = true;
+        };
+        print(PlannerRegistry::Instance().Find(name), "# planner '" + name + "'. In a config: " + name +
+                                                          " { <field>: <value> }; on the command line: " + name +
+                                                          ".<field>=<value>");
+        const auto component = [&](const auto* entry, const std::string& kind)
+        {
+            print(entry, "# " + kind + " '" + name + "', inside a planner's config: " + kind + " { " + name +
+                             " { <field>: <value> } }; on the command line: <planner>." + kind + "." + name +
+                             ".<field>=<value>");
+        };
+        component(VehicleRegistry::Instance().Find(name), "robot");
+        component(AbstractionRegistry::Instance().Find(name), "abstraction");
+        component(SearchRegistry::Instance().Find(name), "search");
+        if(!found)
+            std::cerr << "no planner or component named '" << name << "' (see --list)\n";
+        return found ? 0 : 1;
     }
 
     le_planners::Scene LoadScene(const le_planners::config::RunConfig& cfg, const le_planners::io::PathResolver& paths)
@@ -121,17 +219,19 @@ namespace
             throw le_planners::ConfigError("cannot write the result file " + path);
     }
 
-    int Run(char** argv)
+    int Run(const int argc, char** argv)
     {
         using namespace le_planners;
         if(FLAGS_list)
         {
-            PrintRegistry<PlannerRegistry>("planners");
-            PrintRegistry<VehicleRegistry>("vehicles");
-            PrintRegistry<AbstractionRegistry>("abstractions");
-            PrintRegistry<SearchRegistry>("multi-agent searches");
+            PrintRegistry<PlannerRegistry>("planners (in a config: <name> { ... })");
+            PrintRegistry<VehicleRegistry>("vehicles (in a planner's config: robot { <name> { ... } })");
+            PrintRegistry<AbstractionRegistry>("abstractions (abstraction { <name> { ... } })");
+            PrintRegistry<SearchRegistry>("multi-agent searches (search { <name> { ... } })");
             return 0;
         }
+        if(!FLAGS_describe.empty())
+            return Describe(FLAGS_describe);
         if(FLAGS_config.empty())
         {
             std::cerr << gflags::ProgramUsage() << "\n";
@@ -142,25 +242,45 @@ namespace
         PlanningProblem problem;
         problem.config       = io::LoadRunConfig(paths.Resolve(FLAGS_config));
         problem.resolve_path = [&paths](const std::string& p) { return paths.Resolve(p); };
-        const auto& cfg      = problem.config;
-        problem.scene        = LoadScene(cfg, paths);
-
-        // Vehicles: one per robot, placed at its start (TAMP uses its own robot model).
-        if(!cfg.scene().has_tamp())
+        if(!FLAGS_planner.empty())
+            io::SelectPlanner(problem.config, FLAGS_planner);
+        std::string changes;  // the field=value arguments, for the "to reproduce" hint
+        for(int i = 1; i < argc; ++i)
         {
-            const std::string type = !cfg.robot().type().empty() ? cfg.robot().type() : (cfg.scene().has_follow() ? "snake" : "car");
+            io::ApplyOverride(problem.config, argv[i]);
+            changes += std::string(" '") + argv[i] + "'";
+        }
+        const auto& cfg = problem.config;
+        if(FLAGS_print_config)
+        {
+            std::string text;
+            google::protobuf::TextFormat::PrintToString(cfg, &text);
+            std::cout << text;
+            return 0;
+        }
+        const std::string planner_type = io::PlannerName(cfg);
+        if(planner_type.empty())
+            throw ConfigError(FLAGS_config + " selects no planner: name one (./le run PLANNER " + FLAGS_config +
+                              ", or le_demo --planner=PLANNER; see --list)");
+        const pb::Message& planner_config = *io::PlannerConfig(cfg);
+        problem.scene                     = LoadScene(cfg, paths);
+
+        // Vehicles: one per robot, placed at its start, for planners whose config
+        // has a robot (TAMP uses its own robot model).
+        if(const auto* robot = planner_config.GetDescriptor()->FindFieldByName("robot");
+           robot != nullptr && robot->message_type() == config::RobotConfig::descriptor())
+        {
+            const auto& robot_config = static_cast<const config::RobotConfig&>(
+                planner_config.GetReflection()->GetMessage(planner_config, robot));
+            const Selection model = Selected(robot_config, cfg.scene().has_follow() ? "snake" : "car");
             for(const auto& start : problem.scene.starts)
             {
-                auto v = VehicleRegistry::Instance().Create(type, problem.scene, cfg.robot().options());
+                auto v = Create<VehicleRegistry>("vehicle", model, std::as_const(problem.scene));
                 v->SetStateFromCfg(start);
                 problem.vehicles.push_back(std::move(v));
             }
         }
-
-        const std::string planner_type = !FLAGS_planner.empty() ? FLAGS_planner : cfg.planner().type();
-        if(planner_type.empty())
-            throw ConfigError("no planner: set `planner { type: ... }` in the config or pass --planner");
-        auto planner = PlannerRegistry::Instance().Create(planner_type, cfg.planner().options());
+        auto planner = Create<PlannerRegistry>("planner", Selection{planner_type, &planner_config});
 
         PlannerContext      ctx;
         const std::uint64_t seed = FLAGS_seed >= 0 ? static_cast<std::uint64_t>(FLAGS_seed) : (cfg.has_seed() ? cfg.seed() : 1);
@@ -185,13 +305,13 @@ namespace
         std::unique_ptr<PlannerListener> viz;
 #ifdef LE_WITH_RERUN
         viz::RerunOptions vo;
-        vo.mode       = !FLAGS_viz.empty() ? FLAGS_viz : cfg.viz().mode();
-        vo.address    = !FLAGS_viz_addr.empty() ? FLAGS_viz_addr : cfg.viz().address();
-        vo.save_path  = !FLAGS_viz_save.empty() ? FLAGS_viz_save : (cfg.viz().has_save_path() ? cfg.viz().save_path() : "out/" + planner_type + ".rrd");
-        vo.tree_batch = cfg.viz().has_tree_batch() ? cfg.viz().tree_batch() : 200;
+        vo.mode       = FLAGS_viz;
+        vo.address    = FLAGS_viz_addr;
+        vo.save_path  = !FLAGS_viz_save.empty() ? FLAGS_viz_save : "out/" + planner_type + ".rrd";
+        vo.tree_batch = FLAGS_viz_tree_batch;
         viz           = viz::MakeRerunListener(vo, "le_" + planner_type);
 #else
-        if(!FLAGS_viz.empty() && FLAGS_viz != "none")
+        if(FLAGS_viz != "none")
             LOG(WARNING) << "built without Rerun (--//:with_rerun=false): ignoring --viz=" << FLAGS_viz;
 #endif
         if(viz)
@@ -210,7 +330,7 @@ namespace
             LOG(WARNING) << "stopped by " << (stop.reason == algo::StopReason::kTime ? "the time limit" : "a stop request")
                          << ", so this result depends on machine speed. To reproduce it exactly:\n  le_demo --config="
                          << FLAGS_config << (FLAGS_planner.empty() ? "" : " --planner=" + FLAGS_planner) << " --seed=" << seed
-                         << " --max_iterations=" << stop.ReplayMaxIterations() << " --deterministic";
+                         << " --max_iterations=" << stop.ReplayMaxIterations() << " --deterministic" << changes;
 
         std::cout << "planner:     " << res.planner << "\nstatus:      " << ToString(res.status) << "\nseconds:     "
                   << res.seconds << "\nseed:        " << seed << "\niterations:  " << stop.ticks
@@ -226,14 +346,19 @@ namespace
 
 int main(int argc, char** argv)
 {
-    gflags::SetUsageMessage("le_demo --config=<run.textproto> [--planner=...] [--viz=...]");
+    gflags::SetUsageMessage(
+        "le_demo --config=<run.conf> [--planner=...] [--viz=...] [field=value ...]\n"
+        "  field=value changes the config: seed=3, termination.max_seconds=30, coop.min_steps=30,\n"
+        "  coop.search.sipp={}, robot.car.max_velocity=6 (a name that is not a RunConfig field belongs\n"
+        "  to the selected planner). --describe=<planner or component> prints its fields.");
     FLAGS_logtostderr = true;
     gflags::ParseCommandLineFlags(&argc, &argv, true);
     google::InitGoogleLogging(argv[0]);
     std::signal(SIGINT, [](int) { g_stop = true; });
     try
     {
-        return Run(argv);
+        CheckRegistrations();
+        return Run(argc, argv);
     }
     catch(const std::exception& e)
     {

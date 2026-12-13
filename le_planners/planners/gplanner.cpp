@@ -1,7 +1,7 @@
 // Unlabelled planning: any robot may take any goal.
 #include "le_planners/algo/unlabeled_planner.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/gplanner.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class GPlanner : public Planner
     {
     public:
-        explicit GPlanner(const google::protobuf::Any& options)
+        explicit GPlanner(const google::protobuf::Message& options)
         {
-            config::UnlabeledOptions d;
+            config::GPlannerConfig d;
             d.set_select_penalty(0.8);
             d.set_robot_min_distance(4);
             opt_ = ResolveOptions(options, d);
@@ -24,13 +24,13 @@ namespace le_planners::planners
             RequireRobots(p, "gplanner", false);
             WireMetrics(p, ctx);
             const auto                        start = std::chrono::steady_clock::now();
-            const auto                        rm    = BuildRoadmap(p, ctx, "prm");
+            const auto                        rm    = BuildRoadmap(opt_.abstraction(), p, ctx, "prm");
             std::unique_ptr<MultiAgentSearch> search;
             auto                              agents = MakeAgents(p, rm);
             algo::UnlabeledOptions            o;
             o.select_penalty = opt_.select_penalty();
             o.robot_min_dist = opt_.robot_min_distance();
-            algo::UnlabeledPlanner<Vehicle> planner(agents, rm, BindSearch(p, rm, search), o);
+            algo::UnlabeledPlanner<Vehicle> planner(agents, rm, BindSearch(opt_.search(), rm, search), o);
             planner.metrics   = &ctx.metrics;
             planner.observer  = TeamEdges(ctx);
             const auto status = planner.Run(ctx.termination, ctx.rng);
@@ -38,8 +38,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::UnlabeledOptions opt_;
+        config::GPlannerConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::GPlanner, "gplanner", "Unlabelled multi-robot planner (experimental)")
+LE_REGISTER_PLANNER(le_planners::planners::GPlanner, le_planners::config::GPlannerConfig,
+                    "gplanner", "Unlabelled multi-robot planner (experimental)")

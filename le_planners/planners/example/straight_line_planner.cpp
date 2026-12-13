@@ -1,7 +1,7 @@
 // Example planner (docs/ADDING_A_PLANNER.md): steer straight at the goal and
 // stop at the first collision. Not a serious planner; it shows the plumbing.
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/example.pb.h"
+#include "le_planners/proto/planners/straight_line.pb.h"
 
 #include <glog/logging.h>
 
@@ -10,9 +10,9 @@ namespace le_planners::planners
     class StraightLinePlanner : public Planner
     {
     public:
-        explicit StraightLinePlanner(const google::protobuf::Any& options)
+        explicit StraightLinePlanner(const google::protobuf::Message& options)
         {
-            config::StraightLineOptions defaults;
+            config::StraightLineConfig defaults;
             defaults.set_max_steps(2000);
             opt_ = ResolveOptions(options, defaults);
         }
@@ -55,8 +55,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::StraightLineOptions opt_;
+        config::StraightLineConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::StraightLinePlanner, "straight_line", "Steer straight at the goal (example from docs)")
+LE_REGISTER_PLANNER(le_planners::planners::StraightLinePlanner, le_planners::config::StraightLineConfig,
+                    "straight_line", "Steer straight at the goal (example from docs)")

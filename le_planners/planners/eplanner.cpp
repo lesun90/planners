@@ -1,7 +1,7 @@
 // Abstraction-guided expansion.
 #include "le_planners/algo/region_guided_tree.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/eplanner.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class EPlanner : public Planner
     {
     public:
-        explicit EPlanner(const google::protobuf::Any& options)
+        explicit EPlanner(const google::protobuf::Message& options)
         {
-            config::EPlannerOptions d;
+            config::EPlannerConfig d;
             d.set_goal_bias(0.05);
             d.set_select_penalty(0.85);
             d.set_heuristic_exponent(8);
@@ -26,7 +26,7 @@ namespace le_planners::planners
             RequireRobots(p, "eplanner", true);
             WireMetrics(p, ctx);
             const auto start = std::chrono::steady_clock::now();
-            const auto rm = BuildRoadmap(p, ctx, "prm");
+            const auto rm = BuildRoadmap(opt_.abstraction(), p, ctx, "prm");
             algo::RegionGuidedOptions o;
             o.extend              = ToExtend(opt_.extend());
             o.goal_bias           = opt_.goal_bias();
@@ -43,8 +43,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::EPlannerOptions opt_;
+        config::EPlannerConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::EPlanner, "eplanner", "Abstraction-guided tree expansion")
+LE_REGISTER_PLANNER(le_planners::planners::EPlanner, le_planners::config::EPlannerConfig,
+                    "eplanner", "Abstraction-guided tree expansion")

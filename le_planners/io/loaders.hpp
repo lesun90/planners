@@ -15,7 +15,8 @@ namespace le_planners::io
     /// Parses any message from protobuf text format. Unknown fields are errors.
     void LoadTextProto(const std::string& path, google::protobuf::Message& msg);
 
-    /// Parses a `RunConfig` from protobuf text format. Unknown fields are errors.
+    /// Parses a `RunConfig` (protobuf text format, configs/*.conf). Unknown
+    /// fields are errors.
     [[nodiscard]] config::RunConfig LoadRunConfig(const std::string& path);
 
     /// Reads one polygon: `n x0 y0 ... x(n-1) y(n-1)` followed by `h z0 ... z(h-1)`

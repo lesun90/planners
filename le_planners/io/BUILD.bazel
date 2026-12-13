@@ -4,10 +4,12 @@ cc_library(
     name = "io",
     srcs = [
         "loaders.cpp",
+        "overrides.cpp",
         "paths.cpp",
     ],
     hdrs = [
         "loaders.hpp",
+        "overrides.hpp",
         "paths.hpp",
     ],
     visibility = ["//visibility:public"],

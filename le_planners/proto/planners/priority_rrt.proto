@@ -1,0 +1,17 @@
+// Config of the "priority_rrt" planner: prioritised planning with RRT.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+import "le_planners/proto/robots.proto";
+import "le_planners/proto/abstraction.proto";
+
+message PriorityRrtConfig {
+  RobotConfig robot = 1;
+  AbstractionConfig abstraction = 2;          // unset: tri
+  optional double reserve_clearance = 10;     // 5
+  optional double goal_clearance = 11;        // 5
+  NearestNeighborBackend nearest_neighbors = 12;
+}

@@ -1,0 +1,12 @@
+// Config of the "tamp" planner: action-and-motion planning guided by PDDL plans (JETAI'16).
+// The planners tamp, tamp_smap and tamp_one all read it.
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+message TampConfig {
+  optional string fast_downward = 1;          // path to fast-downward.py (else $LE_FAST_DOWNWARD, /opt/fast-downward)
+  optional string search_alias = 2;           // seq-opt-fdss-1
+  optional string domain_file = 3;            // PDDL domain (default data/tamp/domain.pddl)
+}

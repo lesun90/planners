@@ -1,7 +1,7 @@
 // Prioritised planning with the guided tree.
 #include "le_planners/algo/priority_planner.hpp"
 #include "le_planners/planners/common.hpp"
-#include "le_planners/proto/planners.pb.h"
+#include "le_planners/proto/planners/priority.pb.h"
 
 #include <glog/logging.h>
 
@@ -11,9 +11,9 @@ namespace le_planners::planners
     class PriorityPlanner : public Planner
     {
     public:
-        explicit PriorityPlanner(const google::protobuf::Any& options)
+        explicit PriorityPlanner(const google::protobuf::Message& options)
         {
-            config::PriorityOptions d;
+            config::PriorityConfig d;
             d.set_reserve_clearance(4);
             d.set_goal_clearance(5);
             opt_ = ResolveOptions(options, d);
@@ -24,7 +24,7 @@ namespace le_planners::planners
             RequireRobots(p, "priority", false);
             WireMetrics(p, ctx);
             const auto            start  = std::chrono::steady_clock::now();
-            const auto            rm     = BuildRoadmap(p, ctx, "prm");
+            const auto            rm     = BuildRoadmap(opt_.abstraction(), p, ctx, "prm");
             auto                  agents = MakeAgents(p, rm);
             algo::PriorityOptions o;
             o.reserve_clearance = opt_.reserve_clearance();
@@ -36,8 +36,9 @@ namespace le_planners::planners
         }
 
     private:
-        config::PriorityOptions opt_;
+        config::PriorityConfig opt_;
     };
 }
 
-LE_REGISTER_PLANNER(le_planners::planners::PriorityPlanner, "priority", "Prioritised planning with the guided tree")
+LE_REGISTER_PLANNER(le_planners::planners::PriorityPlanner, le_planners::config::PriorityConfig,
+                    "priority", "Prioritised planning with the guided tree")
