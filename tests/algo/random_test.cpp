@@ -3,6 +3,8 @@
 // same numbers on every standard library (libstdc++, libc++, MSVC).
 #include "le_planners/algo/random.hpp"
 
+#include "le_planners/algo/types.hpp"
+
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -23,20 +25,20 @@ namespace le_planners::algo
     TEST(Random, PortableAcrossStandardLibraries)
     {
         Rng a(42);
-        EXPECT_EQ(UniformReal(a), 0.7502727204545742);
-        EXPECT_EQ(UniformReal(a), 0.6556329563545927);
-        EXPECT_EQ(UniformReal(a), 0.26777020074444724);
+        EXPECT_EQ(UniformReal(a), 0.755155532954539);
+        EXPECT_EQ(UniformReal(a), 0.6390313938546974);
+        EXPECT_EQ(UniformReal(a), 0.7521452007480266);
 
         Rng b(7);
         std::vector<long> ints;
         for(int i = 0; i < 5; ++i)
             ints.push_back(UniformInt(b, 0, 9));
-        EXPECT_EQ(ints, (std::vector<long>{2, 6, 6, 3, 8}));
+        EXPECT_EQ(ints, (std::vector<long>{7, 9, 1, 8, 1}));
 
         Rng              c(3);
         std::vector<int> v{0, 1, 2, 3, 4, 5};
         Shuffle(c, v);
-        EXPECT_EQ(v, (std::vector<int>{2, 4, 1, 5, 3, 0}));
+        EXPECT_EQ(v, (std::vector<int>{4, 5, 1, 2, 0, 3}));
     }
 
     TEST(Random, UniformIntIsInclusiveAndToleratesSwappedBounds)

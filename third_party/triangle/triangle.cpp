@@ -5324,6 +5324,9 @@ REAL *h;
   INEXACT REAL hh;
   INEXACT REAL bvirt;
   REAL avirt, bround, around;
+  /* le_planners: the original read e[elen] / f[flen], one past the end, after */
+  /*   the last element; the loop tests then discarded the value. Reads are   */
+  /*   now bounded (same results), so AddressSanitizer runs clean.            */
   int eindex, findex, hindex;
   REAL enow, fnow;
 
@@ -5332,19 +5335,19 @@ REAL *h;
   eindex = findex = 0;
   if ((fnow > enow) == (fnow > -enow)) {
     Q = enow;
-    enow = e[++eindex];
+    enow = (++eindex < elen) ? e[eindex] : 0.0;
   } else {
     Q = fnow;
-    fnow = f[++findex];
+    fnow = (++findex < flen) ? f[findex] : 0.0;
   }
   hindex = 0;
   if ((eindex < elen) && (findex < flen)) {
     if ((fnow > enow) == (fnow > -enow)) {
       Fast_Two_Sum(enow, Q, Qnew, hh);
-      enow = e[++eindex];
+      enow = (++eindex < elen) ? e[eindex] : 0.0;
     } else {
       Fast_Two_Sum(fnow, Q, Qnew, hh);
-      fnow = f[++findex];
+      fnow = (++findex < flen) ? f[findex] : 0.0;
     }
     Q = Qnew;
     if (hh != 0.0) {
@@ -5353,10 +5356,10 @@ REAL *h;
     while ((eindex < elen) && (findex < flen)) {
       if ((fnow > enow) == (fnow > -enow)) {
         Two_Sum(Q, enow, Qnew, hh);
-        enow = e[++eindex];
+        enow = (++eindex < elen) ? e[eindex] : 0.0;
       } else {
         Two_Sum(Q, fnow, Qnew, hh);
-        fnow = f[++findex];
+        fnow = (++findex < flen) ? f[findex] : 0.0;
       }
       Q = Qnew;
       if (hh != 0.0) {
@@ -5366,7 +5369,7 @@ REAL *h;
   }
   while (eindex < elen) {
     Two_Sum(Q, enow, Qnew, hh);
-    enow = e[++eindex];
+    enow = (++eindex < elen) ? e[eindex] : 0.0;
     Q = Qnew;
     if (hh != 0.0) {
       h[hindex++] = hh;
@@ -5374,7 +5377,7 @@ REAL *h;
   }
   while (findex < flen) {
     Two_Sum(Q, fnow, Qnew, hh);
-    fnow = f[++findex];
+    fnow = (++findex < flen) ? f[findex] : 0.0;
     Q = Qnew;
     if (hh != 0.0) {
       h[hindex++] = hh;
@@ -14402,6 +14405,11 @@ FILE **polyfile;
       setvertexmark(vertexloop, 0);
     }
     setvertextype(vertexloop, INPUTVERTEX);
+    /* le_planners: start with no triangle. makevertexmap() sets this only for */
+    /*   vertices that end up in the mesh, so a duplicate input vertex (an      */
+    /*   "undead" one, e.g. a corner two holes share) kept uninitialized memory, */
+    /*   and insertsegment() followed it. NULL makes it locate the vertex.      */
+    setvertex2tri(vertexloop, (triangle) NULL);
     /* Determine the smallest and largest x and y coordinates. */
     if (i == 0) {
       m->xmin = m->xmax = x;
@@ -14489,6 +14497,11 @@ int numberofpointattribs;
       setvertexmark(vertexloop, 0);
     }
     setvertextype(vertexloop, INPUTVERTEX);
+    /* le_planners: start with no triangle. makevertexmap() sets this only for */
+    /*   vertices that end up in the mesh, so a duplicate input vertex (an      */
+    /*   "undead" one, e.g. a corner two holes share) kept uninitialized memory, */
+    /*   and insertsegment() followed it. NULL makes it locate the vertex.      */
+    setvertex2tri(vertexloop, (triangle) NULL);
     /* Determine the smallest and largest x and y coordinates. */
     if (i == 0) {
       m->xmin = m->xmax = x;

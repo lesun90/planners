@@ -237,8 +237,9 @@ void Graph::setupFromEdges(const std::vector<std::array<double, 2>>& positions,
     for (std::size_t i = 0; i < positions.size(); ++i)
     {
         const Vertex v = boost::add_vertex(*graph_);
-        // le_planners: set the interior vertex_index explicitly; getNeighbors() reads it.
-        boost::put(boost::vertex_index, *graph_, v, static_cast<unsigned int>(i));
+        // le_planners: with vecS storage, vertex_index is Boost's read-only identity
+        // map, so vertex i has index i; getNeighbors() relies on this.
+        assert(v == i);
         // le_planners: vertex locations feed the A* distance heuristic.
         boost::put(vertex_location, *graph_, v, Point(positions[i][0], positions[i][1], 0.0));
     }

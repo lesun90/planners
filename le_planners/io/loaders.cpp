@@ -2,6 +2,7 @@
 
 #include "le_planners/core/config.hpp"
 
+#include <google/protobuf/io/tokenizer.h>
 #include <google/protobuf/text_format.h>
 #include <glog/logging.h>
 
