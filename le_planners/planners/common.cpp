@@ -1,5 +1,9 @@
 #include "le_planners/planners/common.hpp"
 
+#include <cmath>
+#include <limits>
+#include <numbers>
+
 #include <glog/logging.h>
 
 namespace le_planners::planners
@@ -58,6 +62,32 @@ namespace le_planners::planners
             ctx.listeners.OnBestPath(robot, path, cost);
         };
         return obs;
+    }
+
+    algo::OccupancyGrid OccupancyFromScene(const Scene& scene, const double res, const double radius)
+    {
+        // A point of the cell is at most half a diagonal from its centre.
+        const double clear = radius - 0.5 * res * std::numbers::sqrt2;
+        return algo::OccupancyGrid::Make(scene.Min(), scene.Max(), res,
+                                         [&](const Point2& c)
+                                         {
+                                             if(clear <= 0)
+                                                 return false;
+                                             const double e = 1e-3;
+                                             const Polygon dot({{c[0] - e, c[1] - e}, {c[0] + e, c[1] - e}, {c[0], c[1] + e}});
+                                             return scene.Collides(dot) || scene.Distance(dot) < clear - e;
+                                         });
+    }
+
+    double InscribedRadius(const Vehicle& vehicle, const double behind)
+    {
+        double r = std::numeric_limits<double>::infinity();
+        for(const auto& poly : vehicle.Footprint({behind, 0, 0}))
+        {
+            const auto bb = poly.BoundingBox();
+            r = std::min({r, -bb.min[0], -bb.min[1], bb.max[0], bb.max[1]});
+        }
+        return std::isfinite(r) ? std::max(0.0, r) : 0.0;
     }
 
     algo::TeamObserver TeamEdges(PlannerContext& ctx)

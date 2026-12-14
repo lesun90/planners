@@ -53,6 +53,7 @@ cc_library(
     "hungarian_test",
     "integration_test",
     "nearest_neighbors_test",
+    "occupancy_grid_test",
     "penalized_selector_test",
     "pid_test",
     "priority_planner_test",

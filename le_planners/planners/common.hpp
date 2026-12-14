@@ -3,6 +3,7 @@
 // planner's config, agents for team planners, and listener hooks.
 
 #include "le_planners/abstraction/abstraction.hpp"
+#include "le_planners/algo/occupancy_grid.hpp"
 #include "le_planners/algo/robot_agent.hpp"
 #include "le_planners/algo/team.hpp"
 #include "le_planners/algo/tree.hpp"
@@ -36,6 +37,18 @@ namespace le_planners::planners
     /// Forwards the tree of robot `robot` to the listeners: new edges, edges
     /// that rewiring moves, and better solutions.
     algo::TreeObserver TreeEdges(PlannerContext& ctx, int robot);
+
+    /// The scene as an occupancy grid of cells of side `res`: a cell is
+    /// blocked when no point of it is farther than `radius` from every
+    /// obstacle and wall, so that a robot's centre, which must stay `radius`
+    /// away, cannot be in it. Planners use it for grid heuristics.
+    algo::OccupancyGrid OccupancyFromScene(const Scene& scene, double res, double radius);
+
+    /// The radius of the largest circle inside the robot's footprint (at
+    /// heading 0) about the point `behind` its reference point: that point
+    /// must stay that far from obstacles.
+    double InscribedRadius(const Vehicle& vehicle, double behind = 0);
+
     /// Forwards new composite vertices (one edge per robot) to the listeners.
     algo::TeamObserver TeamEdges(PlannerContext& ctx);
 
