@@ -173,7 +173,10 @@ namespace
         return found ? 0 : 1;
     }
 
-    le_planners::Scene LoadScene(const le_planners::config::RunConfig& cfg, const le_planners::io::PathResolver& paths)
+    /// `seed`: the run's seed (from --seed or the config); a parking lot
+    /// scene draws its start's jitter from it.
+    le_planners::Scene LoadScene(const le_planners::config::RunConfig& cfg, const le_planners::io::PathResolver& paths,
+                                 const std::uint64_t seed)
     {
         const auto& src = cfg.scene();
         if(src.has_multi_robot())
@@ -183,7 +186,7 @@ namespace
         if(src.has_tamp())
             return le_planners::tamp::LoadProblem(paths.Resolve(src.tamp().problem_file())).MakeScene();
         if(src.has_parking())
-            return le_planners::io::LoadParkingScene(src.parking(), paths, cfg.has_seed() ? cfg.seed() : 1);
+            return le_planners::io::LoadParkingScene(src.parking(), paths, seed);
         throw le_planners::ConfigError("the config has no `scene` section");
     }
 
@@ -315,7 +318,7 @@ namespace
             throw ConfigError(FLAGS_config + " selects no planner: name one (./le run PLANNER " + FLAGS_config +
                               ", or le_demo --planner=PLANNER; see --list)");
         const pb::Message& planner_config = *io::PlannerConfig(cfg);
-        problem.scene                     = LoadScene(cfg, paths);
+        problem.scene                     = LoadScene(cfg, paths, seed);
 
         // Vehicles: one per robot, placed at its start, for planners whose config
         // has a robot (TAMP uses its own robot model).
