@@ -84,6 +84,9 @@
   #hint { position: absolute; left: 10px; bottom: 8px; color: var(--faint); font-size: 11px; pointer-events: none; }
   #loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); pointer-events: none; }
   #loading.done { display: none; }
+  /* ?clean: the drawing alone, for screenshots and for a page that embeds it. */
+  body.clean { grid-template: "main" 1fr / 1fr; }
+  body.clean #top, body.clean #left, body.clean #right, body.clean #bar, body.clean #main > header, body.clean #hint { display: none; }
 
   /* right: what the iteration did */
   #right { grid-area: right; }
@@ -321,8 +324,16 @@ function apply(ev) {
 // id -> {name, swatch, visible, group, shown()}; the planner's debug layers
 // are added as they appear.
 const LAYERS = new Map();
+// A layer named in a link or by a script: its id or its name, in any case, with
+// "-", "_" or spaces between the words ("open", "analytic-shot", "New edges").
+const layerKey = s => s.toLowerCase().replace(/^debug:/, "").trim().replace(/[\s_-]+/g, "-");
+const layersNamed = key => [...LAYERS.values()].filter(L => layerKey(L.id) == layerKey(key) ||
+                                                            layerKey(L.name) == layerKey(key));
+// ?hide=open,tree: those layers start hidden.
+const HIDDEN = new Set((new URLSearchParams(location.search).get("hide") || "").split(",").filter(Boolean).map(layerKey));
 function addLayer(id, name, group, swatch, shown = () => true, about = "") {
-  LAYERS.set(id, { id, name, group, swatch, visible: true, shown, about });
+  const visible = !HIDDEN.has(layerKey(id)) && !HIDDEN.has(layerKey(name));
+  LAYERS.set(id, { id, name, group, swatch, visible, shown, about });
 }
 addLayer("obstacles", "Obstacles", "Scene", { kind: "fill", color: C.obstacle });
 addLayer("goals", "Goals", "Scene", { kind: "ring", color: C.goal }, () => T.scene && T.scene.goals.length);
@@ -1161,14 +1172,15 @@ async function read() {
     const behind = offset < total;
     $("loadingText").textContent = `Loading the run… ${total ? Math.round(100 * offset / total) : 0}%`;
     if (!behind) $("loading").classList.add("done");
-    if (!behind && !live && !S.live) { openAsAsked(); return; }   // the whole run
+    if (!behind && !live && !S.live) { openAsAsked(); loaded(); return; }   // the whole run
     if (!behind) await new Promise(ok => setTimeout(ok, 250));
   }
 }
 
 // A link can say how to open a finished run: ?view=2d looks from above;
 // ?solution=end shows the robots at the end of the solution (=N: at step N);
-// ?it=N shows iteration N.
+// ?it=N shows iteration N. Any run: ?clean shows the drawing alone;
+// ?hide=open,tree hides those layers (see HIDDEN).
 function openAsAsked() {
   const q = new URLSearchParams(location.search);
   if (q.get("view") == "2d" && !cam.top) $("topView").onclick();
@@ -1180,6 +1192,47 @@ function openAsAsked() {
   }
 }
 
+// ------------------------------------------------------------ for scripts ----
+// window.viewer drives the page from a script, through the DevTools protocol
+// (scripts/media/ makes the demos' GIFs with it). Each call that changes the
+// view returns a promise that resolves once the page has painted.
+let loaded;
+const painted = () => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(ok)));
+window.viewer = {
+  // Resolves when a finished run has been read whole.
+  ready: new Promise(ok => loaded = ok),
+  // The run: its size, its result, the layers, and each robot's solution as
+  // [x, y, heading] per step.
+  info: () => ({
+    run: runName, planner: T.run && T.run.planner, seed: T.run && T.run.seed,
+    iterations: maxIt(), steps: solutionSteps(), result: T.result,
+    scene: T.scene && { min: T.scene.min, max: T.scene.max },
+    layers: [...LAYERS.values()].filter(L => L.shown()).map(L => ({ id: L.id, name: L.name, group: L.group })),
+    solution: T.solution ? T.solution.robots.map(r => {
+      const poses = [];
+      for (let i = 0; i + 2 < r.cfgs.length; i += 3) poses.push([r.cfgs[i], r.cfgs[i + 1], r.cfgs[i + 2]]);
+      return poses;
+    }) : [],
+  }),
+  iteration(n) { play(false); S.mode = "iterations"; setIteration(n); return painted(); },
+  step(n) { play(false); S.mode = "solution"; setStep(n); return painted(); },
+  // {"open": false, "tree": true, ...}: a layer by its id or name (layersNamed).
+  layers(on) {
+    for (const [key, visible] of Object.entries(on)) for (const L of layersNamed(key)) L.visible = visible;
+    layersDirty = true; update(); return painted();
+  },
+  // Looks from above at the box centred on (x, y), w by h metres.
+  look({ x, y, w, h }) {
+    const a = area(), half = Math.tan(FOV / 2);
+    cam.top = true; cam.pitch = Math.PI / 2 - 1e-4; cam.tx = x; cam.ty = y;
+    cam.dist = Math.max(w / (a.w / a.h), h) / 2 / half;
+    showViewButton(); draw(); return painted();
+  },
+  // The whole scene, after a change of the page's size.
+  fit() { cam.fitted = false; resize(); return painted(); },
+};
+
+if (new URLSearchParams(location.search).has("clean")) document.body.classList.add("clean");
 $("runName").textContent = runName;  // hidden while it repeats the planner's name
 document.title = runName;
 showViewButton();

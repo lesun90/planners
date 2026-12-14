@@ -1,0 +1,36 @@
+# The words of each demo's GIF (scripts/media/capture.py). A GIF tells a run in
+# four parts: the search, the path found, the drive and the result. A demo is
+# a config in configs/; a demo that is not here gets the words of [default].
+#
+# In the words, {field} is a value of the run, in Python's format syntax:
+# iteration (of the search frame shown), iterations, seconds, length, status,
+# and the planner's metrics by name ({Expansions:,.0f}, {DirectionSwitches:.0f}).
+#
+#   hide      layers hidden in the whole GIF (an id or a name in the viewer's
+#             Layers panel)
+#   run       flags for ./le run, e.g. ["--deterministic", "--max-iterations", "20000"]
+#   zoom      metres: once the robot is this close to its goal, the camera
+#             moves in on the end of the drive (one robot only; 0: no zoom)
+
+[default]
+hide = []
+run = []
+zoom = 0
+search = "The planner searches"
+search_value = "{iteration:,} iterations"
+found = "The solution"
+found_value = "{iterations:,} iterations · {seconds:.1f} s"
+drive = "The robots drive the solution"
+drive_value = "{length:.1f} m"
+result = "{status}"
+result_value = "planned in {seconds:.1f} s"
+
+[park_parallel]
+hide = ["open"]
+zoom = 14
+search = "Hybrid A* expands arcs, forward and backward"
+search_value = "{iteration:,} expansions"
+found = "A Reeds-Shepp curve reaches the space"
+found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
+drive = "The car drives it; dashed parts in reverse"
+result = "Parked · {length:.1f} m · {DirectionSwitches:.0f} direction switches"
