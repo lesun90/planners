@@ -4,9 +4,9 @@ Several cars, each with its own dynamics, must reach their goals without hitting
 
 ![The cooperative planner: three cars cross the scene; the tree grows along the multi-agent routes until every car reaches its goal](../media/coop/coop.gif)
 
-| ICAPS'17 scene, 3 cars | SIPP routes, 4 robots | Push and Swap, 3 cars | Bullet physics car |
+| ICAPS'17 scene, 3 cars | SIPP routes, 4 robots | Push and Swap, 3 cars | 10 Bullet physics cars |
 |---|---|---|---|
-| [![The cooperative planner on the ICAPS'17 scene](../media/coop_icaps17/coop_icaps17.png)](../media/coop_icaps17/coop_icaps17.gif) | [![The cooperative planner guided by SIPP routes, sceneA](../media/coop_sipp/coop_sipp.png)](../media/coop_sipp/coop_sipp.gif) | [![The cooperative planner guided by Push and Swap, case2](../media/coop_pas/coop_pas.png)](../media/coop_pas/coop_pas.gif) | [![The cooperative planner with the Bullet raycast vehicle](../media/coop_bullet/coop_bullet.png)](../media/coop_bullet/coop_bullet.gif) |
+| [![The cooperative planner on the ICAPS'17 scene](../media/coop_icaps17/coop_icaps17.png)](../media/coop_icaps17/coop_icaps17.gif) | [![The cooperative planner guided by SIPP routes, sceneA](../media/coop_sipp/coop_sipp.png)](../media/coop_sipp/coop_sipp.gif) | [![The cooperative planner guided by Push and Swap, case2](../media/coop_pas/coop_pas.png)](../media/coop_pas/coop_pas.gif) | [![The cooperative planner with 10 Bullet raycast vehicles on sceneA](../media/coop_bullet/coop_bullet.png)](../media/coop_bullet/coop_bullet.gif) |
 
 Click a picture for its GIF. [`scripts/media/capture.py`](../../scripts/media/capture.py) made all five from the runs below.
 
@@ -17,7 +17,7 @@ Click a picture for its GIF. [`scripts/media/capture.py`](../../scripts/media/ca
 ./le run configs/coop_icaps17.conf --viz   # the ICAPS'17 scene and settings
 ./le run configs/coop_sipp.conf --viz      # SIPP routes, sceneA, 4 robots
 ./le run configs/coop_pas.conf --viz       # Push and Swap routes, case2, 3 cars
-./le run configs/coop_bullet.conf --viz    # Bullet raycast vehicles (build with --//:with_bullet)
+./le run configs/coop_bullet.conf --viz    # 10 Bullet raycast vehicles, sceneA (build with --//:with_bullet)
 ./le run configs/coop.conf --viz coop.search.sipp={}   # swap the search on any scene
 ```
 
@@ -27,9 +27,9 @@ Click a picture for its GIF. [`scripts/media/capture.py`](../../scripts/media/ca
 | `coop_icaps17` | 3 | 0.11 s | 277 |
 | `coop_sipp` | 4 | 1.16 s | 150 |
 | `coop_pas` | 3 | 2.42 s | 28,527 |
-| `coop_bullet` | 3 | 2.27 s | 10,384 |
+| `coop_bullet` | 10 | 1.66 s | 254 |
 
-Seed 1 of each config, the runs the GIFs show. The viewer draws the **roadmap**, and the tree as one branch per robot, in the robot's colour.
+Seed 1 of each config, the runs the GIFs show. `coop_bullet` is scene 1 of [JAIR18] (its Fig. 1): 10 robots, simulated by the Bullet physics engine. The viewer draws the **roadmap**, and the tree as one branch per robot, in the robot's colour.
 
 ## How it works
 

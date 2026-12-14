@@ -14,7 +14,7 @@ You need only Docker. The first command builds the Docker image, which takes som
 | [ICAPS17](docs/papers/PaperICAPS17.pdf): *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics* | [Cooperative multi-robot planner](docs/planners/coop.md), Cooperative A* | `./le run configs/coop_icaps17.conf --viz` |
 | [JAIR18](docs/papers/PaperJAIR18.pdf): *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning* | Cooperative planner with SIPP | `./le run configs/coop_sipp.conf --viz` |
 | | Cooperative planner with Push and Swap | `./le run configs/coop_pas.conf --viz` |
-| | Cooperative planner with the Bullet physics car | `./le run configs/coop_bullet.conf --viz` |
+| | Cooperative planner, 10 Bullet physics cars | `./le run configs/coop_bullet.conf --viz` |
 | No paper ([project page](https://withduong.com/research/wp-follow-mp/)) | [Waypoint following inside tubes](docs/planners/follow.md), with a car | `./le run configs/follow.conf --viz` |
 | | Waypoint following with a car that pulls 3 trailers | `./le run configs/follow_snake.conf --viz` |
 | Karaman and Frazzoli, IJRR 2011 | [RRT*](docs/planners/rrt_star.md), anytime: the path gets shorter until the time limit | `./le run configs/rrt_star.conf --viz` |

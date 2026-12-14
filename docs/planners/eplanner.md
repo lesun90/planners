@@ -2,17 +2,17 @@
 
 A roadmap of the free space knows the way to the goal, and a motion tree knows the robot's dynamics. eplanner combines them: the roadmap's regions are weighted by their roadmap distance to the goal, and the tree grows from the heaviest region toward the next regions on the roadmap's path. A region loses weight each time it is picked, so a tree stuck behind a wall turns to other regions. It is the single-robot planner of [IROS14], and the guide that the multi-robot planners build on.
 
-![eplanner: a roadmap covers the scene, the motion tree follows it toward the goal, and the car drives the path](../media/eplanner/eplanner.gif)
+![eplanner: a roadmap covers the scene, the motion tree follows it toward the goal, and the car pulls its 3 trailers along the path](../media/eplanner/eplanner.gif)
 
-[`scripts/media/capture.py`](../../scripts/media/capture.py) made the GIF from the run below.
+The demo is scene 2 of [IROS14]: a car that pulls trailers through narrow passages. [`scripts/media/capture.py`](../../scripts/media/capture.py) made the GIF from the run below: 30 iterations, 0.23 s.
 
 ## Run it
 
 ```bash
-./le run configs/eplanner.conf --viz                                    # one car, case1, query 0
+./le run configs/eplanner.conf --viz                                    # a car with 3 trailers, case1, query 0
+./le run configs/eplanner.conf --viz eplanner.robot.car={}              # one car, no trailers
 ./le run configs/eplanner.conf --viz eplanner.abstraction.tri={}        # a triangulation as the roadmap
 ./le run configs/eplanner.conf --viz eplanner.heuristic_exponent=2      # a weaker pull toward the goal
-./le run configs/eplanner.conf --viz eplanner.robot.snake={num_links:3} # a car with 3 trailers
 ```
 
 The viewer shows the **roadmap** (blue) and the motion tree on top of it.
@@ -49,7 +49,7 @@ D. Le and E. Plaku. *Guiding Sampling-Based Tree Search for Motion Planning with
 
 | Field | Default | What it does |
 |---|---|---|
-| `robot` | car | `car`, `snake`, `bullet_car` or `disc` |
+| `robot` | car (the demo: `snake`, 3 trailers) | `car`, `snake`, `bullet_car` or `disc` |
 | `abstraction` | `prm {}` | the roadmap: `prm` (seeded per triangle) or `tri` (the triangles) |
 | `abstraction.prm.num_neighbors`, `min_edge`, `max_edge` | 10, 5, 8 | how the PRM joins its samples |
 | `goal_bias` | 0.05 | the share of targets at the goal |

@@ -87,7 +87,7 @@ result_value = "{iterations:,} iterations"
 search = "The tree follows a roadmap: regions nearer the goal weigh more"
 found = "A branch reaches the goal"
 found_value = "{iterations:,} iterations · {seconds:.2f} s"
-drive = "The car drives it"
+drive = "The car pulls its 3 trailers along the path"
 result = "At the goal · {length:.1f} m"
 result_value = "planned in {seconds:.2f} s"
 
@@ -152,7 +152,7 @@ result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
 result_value = "planned in {seconds:.2f} s"
 
 [coop_bullet]
-search = "The cooperative planner with the Bullet physics car"
+search = "10 Bullet physics cars, one tree for the whole team"
 found = "Every robot reaches its goal"
 found_value = "{iterations:,} iterations · {seconds:.2f} s"
 drive = "The robots drive together; dashed parts in reverse"

@@ -15,19 +15,19 @@ Click a picture for its GIF. [`scripts/media/capture.py`](../../scripts/media/ca
 fast-downward must be installed; the Docker image has it at `/opt/fast-downward`.
 
 ```bash
-./le run configs/tamp.conf --viz         # INTERACT, 4 rooms, 2 objects
+./le run configs/tamp.conf --viz         # INTERACT, 6 rooms, 4 objects
 ./le run configs/tamp_smap.conf --viz    # SMAP mode, seed 2
 ./le run configs/tamp_one.conf --viz     # one action plan
-./le run configs/tamp.conf --viz scene.tamp.problem_file=data/tamp/Prob3x2_Obj4_1.txt   # 6 rooms, 4 objects
+./le run configs/tamp.conf --viz scene.tamp.problem_file=data/tamp/Prob2x2_Obj2_1.txt   # 4 rooms, 2 objects
 ```
 
 | Demo | Problem | Time | Iterations |
 |---|---|---|---|
-| `tamp` | `Prob2x2_Obj2_1` | 6.2 s | 149 |
+| `tamp` | `Prob3x2_Obj4_1` | 1.75 s | 124 |
 | `tamp_smap` | `Prob2x2_Obj2_3`, seed 2 | 3.3 s | 179 |
 | `tamp_one` | `Prob2x2_Obj2_2` | 0.35 s | 484 |
 
-The viewer shows the action being worked on and the current plan as context; a problem file ([`data/tamp/`](../../data/tamp/)) lists the rooms, doors, objects and obstacles.
+The `tamp` demo is a pick-and-place task over a grid of rooms, like Fig. 1 of [JETAI16]. The viewer shows the action being worked on and the current plan as context; a problem file ([`data/tamp/`](../../data/tamp/)) lists the rooms, doors, objects and obstacles.
 
 ## How it works
 
