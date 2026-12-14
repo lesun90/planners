@@ -1,0 +1,4 @@
+# Run outputs, benchmarks and scratch worktrees: never Bazel packages
+# (a git worktree under out/ holds BUILD files, and `bazel test //...` then
+# tried to build it).
+out
