@@ -25,6 +25,7 @@ import "le_planners/proto/planners/rrt.proto";
 import "le_planners/proto/planners/rrt_star.proto";
 import "le_planners/proto/planners/straight_line.proto";
 import "le_planners/proto/planners/tamp.proto";
+import "le_planners/proto/planners/hybrid_astar.proto";
 
 message RunConfig {
   optional string name = 1;
@@ -50,6 +51,7 @@ message RunConfig {
     TampConfig tamp_one = 22;
     StraightLineConfig straight_line = 23;
     RrtStarConfig rrt_star = 24;
+    HybridAstarConfig hybrid_astar = 25;
   }
 }
 

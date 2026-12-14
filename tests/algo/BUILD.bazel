@@ -67,4 +67,5 @@ cc_library(
     "rrt_test",
     "sipp_test",
     "unlabeled_planner_test",
+    "hybrid_astar_test",
 ]]

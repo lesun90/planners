@@ -1,0 +1,41 @@
+// Config of the "hybrid_astar" planner (le_planners/planners/hybrid_astar_planner.cpp):
+// Hybrid A* for a car-like robot (le_planners/algo/hybrid_astar.hpp).
+// Set a field in a config or on the command line:
+//   ./le run configs/park.conf hybrid_astar.heading_bins=36
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/robots.proto";
+
+message HybridAstarConfig {
+  RobotConfig robot = 1;                    // its footprint and collision check
+  // Motion primitives: arcs of constant curvature, forward and backward.
+  optional double turning_radius = 10;      // 4: the tightest arc (also of the Reeds-Shepp paths)
+  optional int32 steer_samples = 11;        // 5: curvatures from full left to full right (odd: straight too)
+  optional double step = 12;                // 1.5: length of a primitive; above the cell diagonal
+  optional bool reverse = 13;               // true: drive backward too (Reeds-Shepp); false: Dubins
+  // The point the car turns about, this far behind the configuration point.
+  // Default: a car's rear axle (body_length / 2 - wheel_radius); 0 otherwise.
+  optional double pivot_offset = 28;
+  // The grid of cells, each keeping one pose.
+  optional double xy_resolution = 14;       // 0.5
+  optional int32 heading_bins = 15;         // 72 (5 degrees)
+  // Cost: length x (reverse_cost if backward) + switch_cost at each change of
+  // direction + steer_cost x length x |steering| + steer_change_cost x |change
+  // of steering| (steering as a fraction of full lock).
+  optional double reverse_cost = 16;        // 1.5
+  optional double switch_cost = 17;         // 3
+  optional double steer_cost = 18;          // 0.2
+  optional double steer_change_cost = 19;   // 0.5
+  // Search.
+  optional double weight = 20;              // 1: f = g + weight h
+  optional bool reeds_shepp_heuristic = 21; // true: the turning-radius bound
+  optional bool grid_heuristic = 22;        // true: the obstacle bound (2-D Dijkstra on a grid)
+  optional double grid_resolution = 23;     // 0.5
+  optional bool analytic_expansion = 24;    // true: try the Reeds-Shepp shot to the goal
+  optional int32 analytic_every = 25;       // 10: every N expansions ...
+  optional double analytic_radius = 26;     // 10: ... and at every one this close to the goal
+  optional double check_step = 27;          // 0.25: collision checks along a motion
+}
