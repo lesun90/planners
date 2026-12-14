@@ -80,32 +80,6 @@ Set a field in a config, or on the command line: `./le run configs/park.conf hyb
 | `analytic_every`, `analytic_radius` | 10, 10 | every 10 expansions, and at every one within 10 m of the goal |
 | `check_step` | 0.25 | metres between collision checks along a motion |
 
-## Results
-
-`./le bench benchmarks/hybrid_astar.conf --jobs 3`: 5 parking scenes and one open scene, 20 seeds each, 10 s per run, on commit `ed6452f` and an AMD Ryzen 7 6800H running 3 runs at a time. Hybrid A* draws no random numbers; the seed moves the car's start by up to 0.5 m and 5 degrees, so the 20 seeds are 20 nearby queries.
-
-A cell gives the runs that end **parked** (inside the space's lines, within 0.3 m and 5 degrees of its centre pose) and, for Hybrid A*, the median time to its path, counting a run that did not park as 10 s.
-
-| | nose in, B3 | backed in, B6 | parallel, P3 | dead end, B12 | round the cones, C4 |
-|---|---|---|---|---|---|
-| `hybrid_astar` | 20/20 · 0.17 s | 20/20 · 0.28 s | 20/20 · 1.17 s | 20/20 · 1.47 s | 20/20 · 2.33 s |
-| forward only (`reverse=false`) | 20/20 · 0.12 s | 0/20 | 0/20 | 0/20 | 20/20 · 0.37 s |
-| no shot (`analytic_expansion=false`) | 20/20 · 0.37 s | 20/20 · 1.11 s | 0/20 | 20/20 · 2.86 s | 18/20 · 6.28 s |
-| Reeds-Shepp bound only (`grid_heuristic=false`) | 20/20 · 0.06 s | 20/20 · 0.17 s | 20/20 · 1.24 s | 20/20 · 1.43 s | 20/20 · 9.07 s |
-| grid bound only (`reeds_shepp_heuristic=false`) | 20/20 · 0.17 s | 20/20 · 0.26 s | 20/20 · 0.54 s | 20/20 · 1.26 s | 20/20 · 1.31 s |
-| RRT, the car's dynamics | 3/20 | 0/20 | 0/20 | 0/20 | 7/20 |
-| RRT*, Reeds-Shepp connector | 6/20 | 1/20 | 0/20 | 0/20 | 5/20 |
-| RRT*, Dubins connector | 4/20 | 0/20 | 0/20 | 0/20 | 3/20 |
-
-- Hybrid A* parks in all 100 runs.
-- Forward only, it cannot back in, park parallel, or get out of the dead end.
-- Without the analytic shot, it never parks parallel within 10 s.
-- Without the grid bound, going round the cones takes 9.07 s instead of 2.33 s: the Reeds-Shepp bound does not see obstacles. In this lot, the grid bound alone is as fast as both bounds or faster.
-- RRT and RRT* stop when the car's point is in a disc at the space ([`rrt.hpp`](../../le_planners/algo/rrt.hpp), [`rrt_star.hpp`](../../le_planners/algo/rrt_star.hpp)); they do not aim for the space's heading. Where the car must back in, they arrive nose first, so they seldom end parked.
-- In the open scene (`case1_q0`), all eight find a path in every run; Hybrid A* in 0.06 s (median).
-
-`out/bench/hybrid_astar/report.html` plots success and best cost over time; `runs.csv` holds every run.
-
 ## Limits
 
 - **Neither complete nor optimal.** A cell keeps one pose and a closed cell is never reopened. A finer grid (`xy_resolution`, `heading_bins`) finds more, at more expansions.
@@ -125,4 +99,3 @@ A cell gives the runs that end **parked** (inside the space's lines, within 0.3 
 | [`le_planners/planners/hybrid_astar_planner.cpp`](../../le_planners/planners/hybrid_astar_planner.cpp) | the planner: config, grid, metrics |
 | [`le_planners/io/parking.cpp`](../../le_planners/io/parking.cpp), [`proto/parking.proto`](../../le_planners/proto/parking.proto) | parking lots, spaces and maneuvers |
 | [`tests/algo/hybrid_astar_test.cpp`](../../tests/algo/hybrid_astar_test.cpp) | `HeuristicsAreAdmissible`, `HeuristicsCutExpansions`, `ReversingIsNeededInADeadEnd`, `EndsInsideTheRegion`, `SameRunTwice`, and more |
-| [`benchmarks/hybrid_astar.conf`](../../benchmarks/hybrid_astar.conf) | the benchmark above |

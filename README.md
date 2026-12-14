@@ -8,22 +8,22 @@ You need only Docker. The first command builds the Docker image, which takes som
 
 | Paper | Algorithm | Command |
 |---|---|---|
-| [IROS14](docs/papers/le2014.pdf): *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions* | Tree search guided by a roadmap abstraction | `./le run configs/eplanner.conf --viz` |
-| [JETAI16](docs/papers/PaperJETAI16.pdf): *Interactive Search for Action and Motion Planning with Dynamics* | Action and motion planning (INTERACT) | `./le run configs/tamp.conf --viz` |
+| [IROS14](docs/papers/le2014.pdf): *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions* | [Tree search guided by a roadmap abstraction](docs/planners/eplanner.md) | `./le run configs/eplanner.conf --viz` |
+| [JETAI16](docs/papers/PaperJETAI16.pdf): *Interactive Search for Action and Motion Planning with Dynamics* | [Action and motion planning (INTERACT)](docs/planners/tamp.md) | `./le run configs/tamp.conf --viz` |
 | | Variants: SMAP, one fixed action plan | `./le run configs/tamp_smap.conf --viz`<br>`./le run configs/tamp_one.conf --viz` |
-| [ICAPS17](docs/papers/PaperICAPS17.pdf): *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics* | Cooperative multi-robot planner, Cooperative A* | `./le run configs/coop_icaps17.conf --viz` |
+| [ICAPS17](docs/papers/PaperICAPS17.pdf): *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics* | [Cooperative multi-robot planner](docs/planners/coop.md), Cooperative A* | `./le run configs/coop_icaps17.conf --viz` |
 | [JAIR18](docs/papers/PaperJAIR18.pdf): *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning* | Cooperative planner with SIPP | `./le run configs/coop_sipp.conf --viz` |
 | | Cooperative planner with Push and Swap | `./le run configs/coop_pas.conf --viz` |
 | | Cooperative planner with the Bullet physics car | `./le run configs/coop_bullet.conf --viz` |
-| No paper ([project page](https://withduong.com/research/wp-follow-mp/)) | Waypoint following inside tubes, with a car | `./le run configs/follow.conf --viz` |
+| No paper ([project page](https://withduong.com/research/wp-follow-mp/)) | [Waypoint following inside tubes](docs/planners/follow.md), with a car | `./le run configs/follow.conf --viz` |
 | | Waypoint following with a car that pulls 3 trailers | `./le run configs/follow_snake.conf --viz` |
-| [Report](docs/rrt_star_report.md) | RRT*, anytime: the path gets shorter until the time limit | `./le run configs/rrt_star.conf --viz` |
-| [Page](docs/planners/hybrid_astar.md) | Hybrid A*: a car parks in a space of a parking lot, nose in | `./le run configs/park.conf --viz` |
+| Karaman and Frazzoli, IJRR 2011 | [RRT*](docs/planners/rrt_star.md), anytime: the path gets shorter until the time limit | `./le run configs/rrt_star.conf --viz` |
+| Dolgov et al., 2008 | [Hybrid A*](docs/planners/hybrid_astar.md): a car parks in a space of a parking lot, nose in | `./le run configs/park.conf --viz` |
 | | Backed in; parallel, between two parked cars | `./le run configs/park_reverse.conf --viz`<br>`./le run configs/park_parallel.conf --viz` |
 
 The command prints a link, such as `http://localhost:9090/tamp/`. Open it in a browser. Ctrl-C stops the planner; the page stays.
 
-The baselines of the papers are `rrt`, `centralized`, `priority` and `priority_rrt`, each with a config in `configs/`. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
+The baselines of the papers are [`rrt`](docs/planners/rrt.md), [`centralized`](docs/planners/centralized.md), [`priority` and `priority_rrt`](docs/planners/priority.md), each with a config in `configs/`. Also: [coordinated expansion](docs/planners/coord.md), [unlabelled planning](docs/planners/gplanner.md) and [the multi-agent search alone](docs/planners/discrete.md). [docs/](docs/README.md) lists every planner's page. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
 
 ## The viewer
 

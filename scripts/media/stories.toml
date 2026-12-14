@@ -64,3 +64,169 @@ found = "A Reeds-Shepp curve reaches space P3"
 found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
 drive = "The car drives it; dashed parts in reverse"
 result = "Parked · {length:.1f} m · direction switches: {DirectionSwitches:.0f}"
+
+[rrt]
+search = "RRT grows a tree of the car's motions toward random samples"
+found = "A branch reaches the goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The car drives it"
+result = "At the goal · {length:.1f} m"
+result_value = "planned in {seconds:.2f} s"
+
+[rrt_star]
+hide = ["reverse"]
+run = ["--deterministic", "--max-iterations", "200000"]
+search = "RRT* samples, connects, and rewires its neighbours"
+found = "The shortest path after {iterations:,} iterations"
+found_value = "{Vertices:,.0f} vertices · {Rewired:,.0f} rewires"
+drive = "The robot drives the shortest path"
+result = "{length:.1f} m"
+result_value = "{iterations:,} iterations"
+
+[eplanner]
+search = "The tree follows a roadmap: regions nearer the goal weigh more"
+found = "A branch reaches the goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The car drives it"
+result = "At the goal · {length:.1f} m"
+result_value = "planned in {seconds:.2f} s"
+
+[tamp]
+search = "INTERACT grows a motion tree toward the first action of a plan"
+found = "Every object reaches its goal room"
+found_value = "{iterations:,} iterations · {seconds:.1f} s"
+drive = "The robot picks up, carries and releases the objects"
+drive_value = "{length:.0f} m"
+result = "Solved · {length:.0f} m driven"
+
+[tamp_smap]
+search = "SMAP grows the tree toward the actions of many plans"
+found = "Every object reaches its goal room"
+found_value = "{iterations:,} iterations · {seconds:.1f} s"
+drive = "The robot picks up, carries and releases the objects"
+drive_value = "{length:.0f} m"
+result = "Solved · {length:.0f} m driven"
+
+[tamp_one]
+search = "One action plan, fixed: the tree never asks for another"
+found = "Every object reaches its goal room"
+found_value = "{iterations:,} iterations · {seconds:.1f} s"
+drive = "The robot picks up, carries and releases the objects"
+drive_value = "{length:.0f} m"
+result = "Solved · {length:.0f} m driven"
+
+[coop]
+search = "One tree for the whole team, guided by Cooperative A* routes"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together; dashed parts in reverse"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[coop_icaps17]
+search = "The ICAPS'17 scene: one tree for the team, Cooperative A* routes"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together; dashed parts in reverse"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[coop_sipp]
+search = "One tree for the whole team, guided by SIPP routes"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together; dashed parts in reverse"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[coop_pas]
+search = "One tree for the whole team, guided by Push and Swap"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together; dashed parts in reverse"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[coop_bullet]
+search = "The cooperative planner with the Bullet physics car"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together; dashed parts in reverse"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[centralized]
+search = "One RRT in the robots' joint state: the baseline"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.1f} s"
+drive = "The robots drive together"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.1f} s"
+
+[priority]
+search = "One robot at a time, each avoiding the robots planned before it"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[priority_rrt]
+search = "One RRT per robot, each avoiding the robots planned before it"
+found = "Every robot reaches its goal"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[coord]
+search = "Each robot grows a tree along its route; earlier robots are moving obstacles"
+search_value = "{iteration:,} tree extensions"
+found = "Every robot reaches its goal"
+found_value = "{seconds:.2f} s"
+drive = "The robots drive together"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[follow]
+search = "The tree must stay inside the tubes, waypoint after waypoint"
+found = "A branch passes every waypoint"
+found_value = "{iterations:,} iterations · {seconds:.3f} s"
+drive = "The car drives into the maze"
+result = "Every waypoint passed · {length:.0f} m"
+result_value = "planned in {seconds:.3f} s"
+
+[follow_snake]
+search = "A car pulling 3 trailers, inside tubes around the waypoints"
+found = "A branch passes every waypoint"
+found_value = "{iterations:,} iterations · {seconds:.3f} s"
+drive = "The car and its trailers drive round the ring"
+result = "Every waypoint passed · {length:.0f} m"
+result_value = "planned in {seconds:.3f} s"
+
+[gplanner]
+search = "Any robot may take any goal; the Hungarian algorithm assigns them"
+found = "Every goal is taken"
+found_value = "{iterations:,} iterations · {seconds:.2f} s"
+drive = "The robots drive together"
+drive_value = "{length:.0f} m in all"
+result = "Every goal taken · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
+
+[discrete]
+hide = ["reverse"]
+found = "Cooperative A* on the roadmap alone: {NrRobots:.0f} robots, no dynamics"
+found_value = "{seconds:.2f} s"
+drive = "The robots move along their roadmap paths"
+drive_value = "{length:.0f} m in all"
+result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
+result_value = "planned in {seconds:.2f} s"
