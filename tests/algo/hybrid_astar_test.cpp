@@ -250,6 +250,26 @@ namespace le_planners::algo::testing
         EXPECT_GE(checked, 3);
     }
 
+    TEST(HybridAStar, AnyHeadingGoalNeedsNoDetour)
+    {
+        // A goal disc straight ahead, any heading: the car drives straight
+        // there. Aiming the shot at heading 0 here once gave a loop with
+        // cusps (a goal of heading pi/2 above, below, or behind the car).
+        const Yard yard;
+        for(const auto& [start, gx, gy] : {std::tuple{Cfg{5, 10, kPi / 2}, 5.0, 17.0}, {Cfg{25, 10, kPi}, 8.0, 10.0}})
+        {
+            const GoalPose goal{.pose = {gx, gy, 0}, .position_tol = 1.0, .heading_tol = kPi};
+            const Result   r = Plan(yard, start, goal);
+            ASSERT_EQ(r.status, PlanStatus::kSolved);
+            EXPECT_EQ(r.switches, 0);
+            const double line = PointDistance(XY(start), {gx, gy});
+            EXPECT_LE(r.cost, line + 1e-6);
+            EXPECT_LE(r.h_start, r.cost + 1e-9);
+            for(const auto& m : r.motions)
+                EXPECT_NE(m.gear, -1);  // 0: the start sample
+        }
+    }
+
     TEST(HybridAStar, ReversingIsNeededInADeadEnd)
     {
         // A corridor 2.6 m wide, closed at its right end; the car faces the

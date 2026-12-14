@@ -118,6 +118,7 @@ namespace le_planners::planners
             ctx.metrics.Set("Expansions", static_cast<double>(planner.Expansions()));
             ctx.metrics.Set("Nodes", planner.GetSearch().Size());
             ctx.metrics.Set("AnalyticTries", static_cast<double>(planner.AnalyticTries()));
+            ctx.metrics.Set("CollisionChecks", static_cast<double>(planner.CollisionChecks()));
             algo::Trajectory traj;
             if(planner.Solved())
             {

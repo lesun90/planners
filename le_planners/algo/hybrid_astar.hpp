@@ -16,7 +16,9 @@
 //     try the Reeds-Shepp path from the node to the goal pose; if it is free,
 //     the search ends with it.
 //   - Goal: the pose within the tolerances of a GoalPose, with the robot's
-//     footprint inside its region (a parking space), if it has one.
+//     footprint inside its region (a parking space), if it has one. A goal
+//     of any heading (heading_tol = pi, a goal disc) takes the straight line
+//     as its first bound, and the shot ends facing to or away from the goal.
 //
 // One expansion per iteration (BestFirstSearch, best_first.hpp), so the
 // viewer steps through the search and a time limit stops it. The search is
@@ -295,6 +297,8 @@ namespace le_planners::algo
         [[nodiscard]] const Search&     GetSearch() const { return search_; }
         [[nodiscard]] long              Expansions() const { return search_.Expanded(); }
         [[nodiscard]] long              AnalyticTries() const { return analytic_tries_; }
+        /// The number of collision checks (vehicle states tested).
+        [[nodiscard]] long CollisionChecks() const { return checks_; }
 
         /// The solution, sampled every check_step: configurations, and the
         /// motion (gear and curvature) each sample is on.
@@ -357,9 +361,34 @@ namespace le_planners::algo
             return {c[0] - opt_.pivot_offset * std::cos(c[2]), c[1] - opt_.pivot_offset * std::sin(c[2]), c[2]};
         }
 
-        /// The length of the shortest path to the goal pose, without obstacles.
+        /// A goal that takes any heading (a goal disc): heading_tol of pi.
+        [[nodiscard]] bool AnyHeading() const { return goal_.heading_tol >= std::numbers::pi - 1e-9; }
+
+        /// The pivot poses the shot from pivot pose c aims at: the goal pose;
+        /// for a goal of any heading, the goal facing along the line from the
+        /// robot to it, and (when it reverses) facing away, to back straight in.
+        [[nodiscard]] std::vector<Cfg> ShotTargets(const Cfg& c) const
+        {
+            if(!AnyHeading())
+                return {goal_pivot_};
+            const Cfg    r = ToRobot(c);
+            const double b = std::atan2(goal_.pose[1] - r[1], goal_.pose[0] - r[0]);
+            std::vector<Cfg> t{ToPivot({goal_.pose[0], goal_.pose[1], b})};
+            if(opt_.reverse)
+                t.push_back(ToPivot({goal_.pose[0], goal_.pose[1], AngleNormalize(b + std::numbers::pi, -std::numbers::pi)}));
+            return t;
+        }
+
+        /// The length of the shortest path to the goal pose, without
+        /// obstacles. For a goal of any heading, the straight line from the
+        /// robot's centre to the goal disc, divided by how much farther the
+        /// centre can drive than the pivot: the Reeds-Shepp length to one
+        /// heading would overestimate.
         [[nodiscard]] double ShotLength(const Cfg& c) const
         {
+            if(AnyHeading())
+                return std::max(0.0, PointDistance(XY(ToRobot(c)), XY(goal_.pose)) - goal_.position_tol) /
+                       std::hypot(1.0, opt_.pivot_offset / opt_.cost.turning_radius);
             return opt_.reverse ? rs_.Connect(c, goal_pivot_).Length() : dubins_.Connect(c, goal_pivot_).Length();
         }
         /// The candidate paths to the goal pose, as arcs: every Reeds-Shepp
@@ -368,11 +397,12 @@ namespace le_planners::algo
         [[nodiscard]] std::vector<std::vector<CarMotion>> Shots(const Cfg& c) const
         {
             std::vector<std::vector<CarMotion>> shots;
-            if(opt_.reverse)
-                for(const auto& p : rs_.ConnectAll(c, goal_pivot_))
-                    shots.push_back(ArcsOf(p));
-            else
-                shots.push_back(ArcsOf(dubins_.Connect(c, goal_pivot_)));
+            for(const Cfg& target : ShotTargets(c))
+                if(opt_.reverse)
+                    for(const auto& p : rs_.ConnectAll(c, target))
+                        shots.push_back(ArcsOf(p));
+                else
+                    shots.push_back(ArcsOf(dubins_.Connect(c, target)));
             return shots;
         }
         /// Samples every check_step (or less) along arcs driven from c: each
@@ -431,6 +461,7 @@ namespace le_planners::algo
         /// Whether the robot is free when its pivot is at p.
         [[nodiscard]] bool Valid(const Cfg& p)
         {
+            ++checks_;
             vehicle_.SetStateFromCfg(ToRobot(p));
             return vehicle_.IsStateValid();
         }
@@ -612,6 +643,7 @@ namespace le_planners::algo
         CostTrace                       trace_;
         long                            iteration_      = 0;
         long                            analytic_tries_ = 0;
+        long                            checks_         = 0;
         const TerminationClock*         clock_          = nullptr;
     };
 }
