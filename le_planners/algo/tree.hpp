@@ -99,6 +99,19 @@ namespace le_planners::algo
         std::function<void(const Tree&, int vid, double cost)> on_solution_improved;
     };
 
+    /// Hooks for planners whose edges are curves and whose search tree is not
+    /// a Tree: Hybrid A* (hybrid_astar.hpp), state lattices. planners/common.hpp's
+    /// PathEdges connects them to the viewer.
+    struct PathTreeObserver
+    {
+        /// A new edge, as its points from the parent to the child.
+        std::function<void(const std::vector<Point2>& edge)> on_edge_added;
+        /// The edge that ended at `to` is gone (the cell got a cheaper pose).
+        std::function<void(const Point2& from, const Point2& to)> on_edge_removed;
+        /// A (better) solution: its path and cost.
+        std::function<void(const std::vector<Point2>& path, double cost)> on_solution_improved;
+    };
+
     /// Child lists of a Tree, for planners that change parents (RRT*). Kept
     /// apart from Tree so that trees which only grow pay nothing for them.
     class TreeChildren

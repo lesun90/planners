@@ -66,6 +66,19 @@ namespace le_planners::planners
         return obs;
     }
 
+    algo::PathTreeObserver PathEdges(PlannerContext& ctx, const int robot)
+    {
+        algo::PathTreeObserver obs;
+        if(ctx.listeners.Empty())
+            return obs;
+        obs.on_edge_added = [&ctx, robot](const std::vector<Point2>& edge) { ctx.listeners.OnTreeEdgePath(robot, edge); };
+        obs.on_edge_removed = [&ctx, robot](const Point2& from, const Point2& to)
+        { ctx.listeners.OnTreeEdgeRemoved(robot, from, to); };
+        obs.on_solution_improved = [&ctx, robot](const std::vector<Point2>& path, const double cost)
+        { ctx.listeners.OnBestPath(robot, path, cost); };
+        return obs;
+    }
+
     algo::OccupancyGrid OccupancyFromScene(const Scene& scene, const double res, const double radius)
     {
         // A point of the cell is at most half a diagonal from its centre.

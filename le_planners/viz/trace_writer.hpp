@@ -8,12 +8,19 @@
 //
 //   ["run", {"planner": name, "seed": n}]
 //   ["scene", {"min": [x, y], "max": [x, y], "obstacles": [poly...], "walls": [poly...],
-//              "goals": [[x, y, r]...], "starts": [[x, y, theta]...], "robots": [parts...]}]
+//              "goals": [[x, y, r]...], "starts": [[x, y, theta]...], "robots": [parts...],
+//              parking lots only (each key is left out when empty):
+//              "kinds": [kind per obstacle], "markings": [polyline...],
+//              "labels": [[x, y, text]...], "parked": [parts...] (parked cars; their
+//              footprints are not in "obstacles"),
+//              "goal_poses": [[x, y, theta, [region]]...]}]
 //   ["roadmap", kind, [nodes x, y...], [edges i, j...]]
 //   ["i", n]                          iteration n: what follows belongs to it. Written
 //                                     before an iteration's first event (an iteration
 //                                     without events has none), and with every write
 //   ["e", robot, ax, ay, bx, by]      a tree edge a -> b
+//   ["ep", robot, [points]]           a tree edge that is a curve, a -> ... -> b
+//                                     (an "x" with its two ends removes it)
 //   ["x", robot, ax, ay, bx, by]      that edge is gone (rewiring)
 //   ["best", robot, cost, [path]]     anytime planners: a better path
 //   ["layers", [name...]]             the debug layers, in the order to list them
@@ -77,6 +84,7 @@ namespace le_planners::viz
         void OnIteration() override;
         void OnRoadmap(const algo::Roadmap& rm, const std::string& kind) override;
         void OnTreeEdge(int robot, const Point2& from, const Point2& to) override;
+        void OnTreeEdgePath(int robot, const std::vector<Point2>& points) override;
         void OnTreeEdgeRemoved(int robot, const Point2& from, const Point2& to) override;
         void OnBestPath(int robot, const std::vector<Point2>& path, double cost) override;
         void OnDiscretePaths(const algo::Roadmap& rm, const algo::MultiAgentPaths& paths) override;

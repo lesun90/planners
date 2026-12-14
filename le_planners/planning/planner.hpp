@@ -76,6 +76,14 @@ namespace le_planners
         virtual void OnRoadmap(const algo::Roadmap&, const std::string& /*kind*/) {}
         /// A new tree edge for robot `robot` (single-robot: 0).
         virtual void OnTreeEdge(int /*robot*/, const Point2& /*from*/, const Point2& /*to*/) {}
+        /// A tree edge that is a curve (Hybrid A*, Dubins or Reeds-Shepp
+        /// edges): its points, from the parent to the child. Listeners that
+        /// draw only segments get the chord.
+        virtual void OnTreeEdgePath(int robot, const std::vector<Point2>& points)
+        {
+            if(points.size() >= 2)
+                OnTreeEdge(robot, points.front(), points.back());
+        }
         /// A tree edge that is gone (rewiring: the vertex at `to` has a new parent).
         virtual void OnTreeEdgeRemoved(int /*robot*/, const Point2& /*from*/, const Point2& /*to*/) {}
         /// Anytime planners: the best path so far of robot `robot`, and its cost.
@@ -97,6 +105,7 @@ namespace le_planners
         void OnIteration() override { for(auto* l : listeners_) l->OnIteration(); }
         void OnRoadmap(const algo::Roadmap& r, const std::string& k) override { for(auto* l : listeners_) l->OnRoadmap(r, k); }
         void OnTreeEdge(int r, const Point2& a, const Point2& b) override { for(auto* l : listeners_) l->OnTreeEdge(r, a, b); }
+        void OnTreeEdgePath(int r, const std::vector<Point2>& p) override { for(auto* l : listeners_) l->OnTreeEdgePath(r, p); }
         void OnTreeEdgeRemoved(int r, const Point2& a, const Point2& b) override { for(auto* l : listeners_) l->OnTreeEdgeRemoved(r, a, b); }
         void OnBestPath(int r, const std::vector<Point2>& p, double c) override { for(auto* l : listeners_) l->OnBestPath(r, p, c); }
         void OnDiscretePaths(const algo::Roadmap& r, const algo::MultiAgentPaths& p) override { for(auto* l : listeners_) l->OnDiscretePaths(r, p); }

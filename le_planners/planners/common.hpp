@@ -37,6 +37,9 @@ namespace le_planners::planners
     /// Forwards the tree of robot `robot` to the listeners: new edges, edges
     /// that rewiring moves, and better solutions.
     algo::TreeObserver TreeEdges(PlannerContext& ctx, int robot);
+    /// Forwards the search tree of a planner whose edges are curves (Hybrid
+    /// A*): new edges as their points, removed edges, better solutions.
+    algo::PathTreeObserver PathEdges(PlannerContext& ctx, int robot);
 
     /// The scene as an occupancy grid of cells of side `res`: a cell is
     /// blocked when no point of it is farther than `radius` from every

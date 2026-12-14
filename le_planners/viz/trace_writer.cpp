@@ -217,8 +217,84 @@ namespace le_planners::viz
         Points(std::span<const Point2>(&lo, 1));
         buf_ += ",\"max\":";
         Points(std::span<const Point2>(&hi, 1));
+        // Parked cars are drawn as cars (below), not as their footprints.
+        std::vector<bool> parked(scene.obstacles.size(), false);
+        for(const std::size_t i : scene.parked_obstacle)
+            if(i < parked.size())
+                parked[i] = true;
+        std::vector<Polygon>     obstacles;
+        std::vector<std::string> kinds;
+        for(std::size_t i = 0; i < scene.obstacles.size(); ++i)
+            if(!parked[i])
+            {
+                obstacles.push_back(scene.obstacles[i]);
+                kinds.push_back(i < scene.obstacle_kinds.size() ? scene.obstacle_kinds[i] : "obstacle");
+            }
         buf_ += ",\"obstacles\":";
-        Polys(scene.obstacles);
+        Polys(obstacles);
+        if(!scene.obstacle_kinds.empty())
+        {
+            buf_ += ",\"kinds\":[";
+            for(std::size_t i = 0; i < kinds.size(); ++i)
+            {
+                if(i > 0)
+                    buf_ += ',';
+                Str(kinds[i]);
+            }
+            buf_ += ']';
+        }
+        if(!scene.markings.empty())
+        {
+            buf_ += ",\"markings\":[";
+            for(std::size_t i = 0; i < scene.markings.size(); ++i)
+            {
+                if(i > 0)
+                    buf_ += ',';
+                Points(scene.markings[i]);
+            }
+            buf_ += ']';
+        }
+        if(!scene.labels.empty())
+        {
+            buf_ += ",\"labels\":[";
+            for(std::size_t i = 0; i < scene.labels.size(); ++i)
+            {
+                buf_ += i > 0 ? ",[" : "[";
+                Num(scene.labels[i].first[0]), buf_ += ',', Num(scene.labels[i].first[1]), buf_ += ',';
+                Str(scene.labels[i].second);
+                buf_ += ']';
+            }
+            buf_ += ']';
+        }
+        if(!scene.parked.empty() && !vehicles.empty() && vehicles[0] != nullptr)
+        {
+            buf_ += ",\"parked\":[";
+            for(std::size_t i = 0; i < scene.parked.size(); ++i)
+            {
+                if(i > 0)
+                    buf_ += ',';
+                State s = vehicles[0]->GetState();
+                if(s.size() < 3)
+                    s.resize(3);
+                std::fill(s.begin(), s.end(), 0.0);
+                s[0] = scene.parked[i][0], s[1] = scene.parked[i][1], s[2] = scene.parked[i][2];
+                Parts(vehicles[0]->VisualParts(s));
+            }
+            buf_ += ']';
+        }
+        if(!scene.goal_poses.empty())
+        {
+            buf_ += ",\"goal_poses\":[";
+            for(std::size_t i = 0; i < scene.goal_poses.size(); ++i)
+            {
+                const auto& g = scene.goal_poses[i];
+                buf_ += i > 0 ? ",[" : "[";
+                Num(g.pose[0]), buf_ += ',', Num(g.pose[1]), buf_ += ',', Num(g.pose[2]), buf_ += ',';
+                Points(g.region);
+                buf_ += ']';
+            }
+            buf_ += ']';
+        }
         buf_ += ",\"walls\":";
         Polys(scene.walls);
         buf_ += ",\"goals\":[";
@@ -293,6 +369,17 @@ namespace le_planners::viz
     }
 
     void TraceWriter::OnTreeEdge(const int robot, const Point2& from, const Point2& to) { Edge('e', robot, from, to); }
+
+    void TraceWriter::OnTreeEdgePath(const int robot, const std::vector<Point2>& points)
+    {
+        if(points.size() < 2)
+            return;
+        std::lock_guard lock(mutex_);
+        Mark();
+        buf_ += "[\"ep\"," + std::to_string(robot) + ",";
+        Points(points);
+        buf_ += "]\n";
+    }
 
     void TraceWriter::OnTreeEdgeRemoved(const int robot, const Point2& from, const Point2& to)
     {

@@ -217,6 +217,12 @@ const C = {
   floor: "#24262e", grid: "rgba(255,255,255,.05)", obstacle: "#8b92a3", tree: "#7c8394", added: "#ff7a3d",
   removed: "#ff5c5c", best: "#3ccf6e", goal: "#3ccf6e", robot: "#4c9bf5", object: "#f2a600", roadmap: "#5b7fb8",
   halo: "rgba(14,15,19,.85)", ring: "#14151a", wheel: "#2e3038", metal: "#b9bfcb",
+  marking: "#e8e6df", parked: "#6f7686",
+};
+// Obstacles of a parking lot by kind: colour and height.
+const KIND = {
+  wall: [C.obstacle, 1.6], island: ["#3f7d4f", 0.25], tree: ["#2f9e55", 3.0], pillar: ["#a7adb9", 3.0],
+  cone: ["#ff7a3d", 0.7], curb: ["#c9ccd3", 0.15],
 };
 const PALETTE = ["#338ced", "#e24d8b", "#9887ef", "#f2a600", "#00b894", "#c08a5a", "#26b4d0", "#b3b84a"];
 const ROBOT_COLORS = ["#4c9bf5", "#ff7a3d", "#00b894", "#9887ef", "#e24d8b", "#f2a600", "#3ccf6e", "#c08a5a"];
@@ -239,7 +245,7 @@ const T = {
   last: 0,                 // the last iteration the planner reached
   edge: { ax: new Grow(Float32Array), ay: new Grow(Float32Array), bx: new Grow(Float32Array), by: new Grow(Float32Array),
           robot: new Grow(Int16Array), born: new Grow(Int32Array), died: new Grow(Int32Array) },
-  alive: new Map(),        // "robot,ax,ay,bx,by" -> ids of that edge still in the tree
+  alive: new Map(),        // "robot,ax,ay,bx,by" -> [[ids of its segments]...] of that edge still in the tree
   removals: 0,
   robots: 1,               // trees
   best: new Map(),         // robot -> [{it, cost, pts}]
@@ -254,25 +260,33 @@ function detailOf(it) {
   return d;
 }
 
+// A tree edge: a segment, or a curve as its points [x0, y0, x1, y1, ...],
+// stored as segments that are born and die together.
+function addEdge(r, pts) {
+  const E = T.edge, ids = [];
+  for (let i = 0; i + 3 < pts.length; i += 2) {
+    ids.push(E.ax.n);
+    E.ax.push(pts[i]); E.ay.push(pts[i + 1]); E.bx.push(pts[i + 2]); E.by.push(pts[i + 3]); E.robot.push(r);
+    E.born.push(T.iteration); E.died.push(2147483647);
+  }
+  const n = pts.length;
+  const key = r + "," + pts[0] + "," + pts[1] + "," + pts[n - 2] + "," + pts[n - 1];
+  const groups = T.alive.get(key);
+  if (groups) groups.push(ids); else T.alive.set(key, [ids]);
+  T.robots = Math.max(T.robots, r + 1);
+}
+
 function apply(ev) {
   switch (ev[0]) {
     case "i": T.iteration = ev[1]; T.last = Math.max(T.last, ev[1]); break;
-    case "e": {
-      const [, r, ax, ay, bx, by] = ev, E = T.edge, id = E.ax.n;
-      E.ax.push(ax); E.ay.push(ay); E.bx.push(bx); E.by.push(by); E.robot.push(r);
-      E.born.push(T.iteration); E.died.push(2147483647);
-      const key = r + "," + ax + "," + ay + "," + bx + "," + by;
-      const ids = T.alive.get(key);
-      if (ids) ids.push(id); else T.alive.set(key, [id]);
-      T.robots = Math.max(T.robots, r + 1);
-      break;
-    }
+    case "e": addEdge(ev[1], [ev[2], ev[3], ev[4], ev[5]]); break;
+    case "ep": addEdge(ev[1], ev[2]); break;
     case "x": {
       const [, r, ax, ay, bx, by] = ev, key = r + "," + ax + "," + ay + "," + bx + "," + by;
-      const ids = T.alive.get(key);
-      if (ids && ids.length) {
-        T.edge.died.a[ids.pop()] = T.iteration;
-        if (!ids.length) T.alive.delete(key);
+      const groups = T.alive.get(key);
+      if (groups && groups.length) {
+        for (const id of groups.pop()) T.edge.died.a[id] = T.iteration;
+        if (!groups.length) T.alive.delete(key);
         T.removals++;
       }
       break;
@@ -312,6 +326,8 @@ function addLayer(id, name, group, swatch, shown = () => true, about = "") {
 }
 addLayer("obstacles", "Obstacles", "Scene", { kind: "fill", color: C.obstacle });
 addLayer("goals", "Goals", "Scene", { kind: "ring", color: C.goal }, () => T.scene && T.scene.goals.length);
+addLayer("markings", "Lines", "Scene", { kind: "line", color: C.marking }, () => T.scene && (T.scene.markings || []).length);
+addLayer("parked", "Parked cars", "Scene", { kind: "fill", color: C.parked }, () => T.scene && (T.scene.parked || []).length);
 addLayer("robots", "Robots", "Scene", { kind: "fill", color: C.robot });
 addLayer("roadmap", "Roadmap", "Planner", { kind: "line", color: C.roadmap }, () => T.roadmap);
 addLayer("tree", "Tree", "Planner", { kind: "line", color: C.tree }, () => T.edge.ax.n > 0);
@@ -557,6 +573,14 @@ function dot(x, y, z, r, color) {
   ctx.fillStyle = color; ctx.fill();
   ctx.lineWidth = 1.5; ctx.strokeStyle = C.ring; ctx.stroke();
 }
+// Painted text on the floor (a space's name).
+function smallLabel(x, y, text) {
+  const p = proj(x, y, 0.01);
+  if (!p) return;
+  ctx.font = "600 10px system-ui, sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillStyle = "rgba(232,230,223,.75)"; ctx.fillText(text, p[0], p[1]);
+}
+
 function label(x, y, z, text, color, dy = 0) {
   const p = proj(x, y, z);
   if (!p) return;
@@ -701,6 +725,21 @@ function paint() {
   for (let y = Math.ceil(y0 / 5) * 5; y <= y1; y += 5) floorPath([x0, y, x1, y], 0);
   ctx.strokeStyle = C.grid; ctx.lineWidth = 1; ctx.stroke();
 
+  if (visible("markings")) {
+    for (const m of sc.markings || []) polyline(m, 0.005, C.marking, 1.6);
+  }
+  if (visible("goals"))
+    for (const [x, y, th, region] of sc.goal_poses || []) {
+      ctx.beginPath(); floorPath(region, 0.006);
+      ctx.fillStyle = "rgba(60,207,110,.22)"; ctx.fill();
+      ctx.strokeStyle = C.goal; ctx.lineWidth = 2.5; ctx.stroke();
+      // the way the car must face
+      const c = Math.cos(th), s = Math.sin(th);
+      polyline([x - 1.2 * c, y - 1.2 * s, x + 1.2 * c, y + 1.2 * s], 0.007, C.goal, 3);
+      polyline([x + 1.2 * c - 0.6 * (c - s), y + 1.2 * s - 0.6 * (s + c), x + 1.2 * c, y + 1.2 * s,
+                x + 1.2 * c - 0.6 * (c + s), y + 1.2 * s - 0.6 * (s - c)], 0.007, C.goal, 3);
+    }
+
   if (T.roadmap && visible("roadmap")) {
     const n = T.roadmap.nodes, e = T.roadmap.edges;
     ctx.beginPath();
@@ -753,7 +792,7 @@ function paint() {
   }
 
   // goals: discs on the floor
-  if (visible("goals"))
+  if (visible("goals") && !(sc.goal_poses || []).length)
     sc.goals.forEach(([x, y, rad]) => {
       ctx.beginPath(); floorPath(circlePts(x, y, rad), Z.path);
       ctx.fillStyle = "rgba(60,207,110,.12)"; ctx.fill();
@@ -775,8 +814,15 @@ function paint() {
 
   // solids: obstacles, robots, objects
   const faces = [];
-  if (visible("obstacles"))
-    for (const p of [...sc.obstacles, ...sc.walls]) prism(faces, p, 0, HEIGHT.obstacle, C.obstacle);
+  if (visible("obstacles")) {
+    sc.obstacles.forEach((p, i) => {
+      const [color, h] = KIND[(sc.kinds || [])[i]] || [C.obstacle, HEIGHT.obstacle];
+      prism(faces, p, 0, h, color);
+    });
+    for (const p of sc.walls) prism(faces, p, 0, HEIGHT.obstacle, C.obstacle);
+  }
+  if (visible("parked"))
+    for (const parts of sc.parked || []) addParts(faces, parts, C.parked);
   const robots = [];  // [parts, color]
   if (visible("robots")) {
     // The solution's bodies at the step shown; while stepping through the
@@ -810,7 +856,9 @@ function paint() {
     if (s.kind == "p") for (let i = 0; i < p.length; i += 2) dot(p[i], p[i + 1], Z.debug, 4.5, color);
   }
   for (const s of shown) if (s.kind == "t") label(s.pts[0], s.pts[1], Z.debug, s.extra, colorOf(s.layer), -12);
-  if (visible("goals"))
+  if (visible("markings"))
+    for (const [x, y, text] of sc.labels || []) smallLabel(x, y, text);
+  if (visible("goals") && !(sc.goal_poses || []).length)
     sc.goals.forEach(([x, y, rad], i) => label(x, y, 0.3, sc.goals.length > 1 ? "G" + i : "Goal", C.goal));
 }
 
@@ -1092,8 +1140,22 @@ async function read() {
     const behind = offset < total;
     $("loadingText").textContent = `Loading the run… ${total ? Math.round(100 * offset / total) : 0}%`;
     if (!behind) $("loading").classList.add("done");
-    if (!behind && !live && !S.live) return;   // the whole run
+    if (!behind && !live && !S.live) { openAsAsked(); return; }   // the whole run
     if (!behind) await new Promise(ok => setTimeout(ok, 250));
+  }
+}
+
+// A link can say how to open a finished run: ?view=2d looks from above;
+// ?solution=end shows the robots at the end of the solution (=N: at step N);
+// ?it=N shows iteration N.
+function openAsAsked() {
+  const q = new URLSearchParams(location.search);
+  if (q.get("view") == "2d" && !cam.top) $("topView").onclick();
+  if (q.has("it")) { S.follow = false; setIteration(+q.get("it")); }
+  if (q.has("solution") && T.solution && T.solution.robots.some(r => r.frames.length)) {
+    S.mode = "solution";
+    const last = Math.max(...T.solution.robots.map(r => r.frames.length - 1));
+    setStep(q.get("solution") == "end" ? last : +q.get("solution"));
   }
 }
 
