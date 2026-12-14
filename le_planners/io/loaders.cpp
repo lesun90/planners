@@ -1,12 +1,15 @@
 #include "le_planners/io/loaders.hpp"
 
+#include "le_planners/algo/geometry2d.hpp"
 #include "le_planners/core/config.hpp"
 
 #include <google/protobuf/io/tokenizer.h>
 #include <google/protobuf/text_format.h>
 #include <glog/logging.h>
 
+#include <cmath>
 #include <fstream>
+#include <numbers>
 #include <sstream>
 
 namespace le_planners::io
@@ -37,6 +40,70 @@ namespace le_planners::io
                           std::string(message) + "\n";
             }
         };
+
+        /// Paints the tubes of a follow scene on the floor: the outline of the
+        /// region the follow planner keeps its tree in (FollowTube::IsInside):
+        /// the disc around the first waypoint, and the points within
+        /// waypoint i's radius of the segment from waypoint i - 1 to i. Each
+        /// waypoint but the first and the last (the goal) gets its number.
+        void PaintTubes(const std::vector<algo::Disc>& w, Scene& scene)
+        {
+            constexpr double kStep = 0.1;  // metres between outline points
+            // Squared distance from p to tube i, less its radius squared: < 0 inside.
+            const auto inside = [&](const std::size_t i, const Point2& p)
+            {
+                const double d = i == 0 ? algo::PointDistanceSquared(p, w[0].Center())
+                                        : algo::PointSegmentDistanceSquared(p, w[i - 1].Center(), w[i].Center());
+                return d < w[i].radius * w[i].radius - 1e-6;
+            };
+            for(std::size_t i = 0; i < w.size(); ++i)
+            {
+                // The boundary of tube i as a closed loop: a side, an arc round
+                // waypoint i, the other side, an arc round waypoint i - 1.
+                const Point2 a = w[i == 0 ? 0 : i - 1].Center(), b = w[i].Center();
+                const double r = w[i].radius, heading = std::atan2(b[1] - a[1], b[0] - a[0]);
+                std::vector<Point2> loop;
+                const auto arc = [&](const Point2& c, const double from)
+                {
+                    const int n = std::max(8, static_cast<int>(std::numbers::pi * r / kStep));
+                    for(int k = 0; k <= n; ++k)
+                    {
+                        const double t = from + std::numbers::pi * k / n;
+                        loop.push_back({c[0] + r * std::cos(t), c[1] + r * std::sin(t)});
+                    }
+                };
+                arc(b, heading - std::numbers::pi / 2);
+                arc(a, heading + std::numbers::pi / 2);
+                loop.push_back(loop.front());
+                // Keep the parts that no other tube covers; densify the sides.
+                std::vector<Point2> run;
+                const auto flush = [&]
+                {
+                    if(run.size() >= 2)
+                        scene.markings.push_back(run);
+                    run.clear();
+                };
+                for(std::size_t k = 0; k + 1 < loop.size(); ++k)
+                {
+                    const Point2 p = loop[k], q = loop[k + 1];
+                    const int    n = std::max(1, static_cast<int>(std::hypot(q[0] - p[0], q[1] - p[1]) / kStep));
+                    for(int m = 0; m < n; ++m)
+                    {
+                        const Point2 x{p[0] + (q[0] - p[0]) * m / n, p[1] + (q[1] - p[1]) * m / n};
+                        bool covered = false;
+                        for(std::size_t j = 0; j < w.size() && !covered; ++j)
+                            covered = j != i && inside(j, x);
+                        if(covered)
+                            flush();
+                        else
+                            run.push_back(x);
+                    }
+                }
+                flush();
+                if(i > 0 && i + 1 < w.size())
+                    scene.labels.push_back({b, std::to_string(i)});
+            }
+        }
     }
 
     void LoadTextProto(const std::string& path, google::protobuf::Message& msg)
@@ -205,10 +272,13 @@ namespace le_planners::io
         scene.grid = geometry::Grid2(dims, dims, minx, miny, maxx, maxy);
         scene.AddOuterWalls(src.has_boundary_thickness() ? src.boundary_thickness() : 0.4);
         scene.starts.push_back({src.start().x(), src.start().y(), src.start_theta()});
-        if(src.waypoints_size() > 0)
+        std::vector<algo::Disc> waypoints;
+        for(const auto& w : src.waypoints())
+            waypoints.push_back({w.x(), w.y(), w.radius()});
+        if(!waypoints.empty())
         {
-            const auto& last = src.waypoints(src.waypoints_size() - 1);
-            scene.goals.push_back({last.x(), last.y(), last.radius()});
+            scene.goals.push_back(waypoints.back());
+            PaintTubes(waypoints, scene);
         }
         scene.name = src.obstacles_file();
         return scene;

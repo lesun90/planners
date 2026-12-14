@@ -10,6 +10,7 @@
 #include "le_planners/algo/team.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,8 @@ namespace le_planners::algo
     {
     public:
         Metrics* metrics = nullptr;
+        /// The viewer's hooks for robot r's tree, asked for when its tree starts.
+        std::function<TreeObserver(int robot)> observer_for;
 
         PriorityRrtPlanner(std::vector<RobotAgent<V>>& agents, PriorityRrtOptions opt = {})
             : agents_(agents), opt_(opt), paths_(agents.size()), reserved_(agents.size()), nn_(opt.nn)
@@ -49,8 +52,9 @@ namespace le_planners::algo
                     current_ = ids.front();
                     tree_    = Tree{};
                     nn_.Clear();
-                    solved_ = kNone;
-                    auto& v = Agent().GetVehicle();
+                    solved_   = kNone;
+                    observer_ = observer_for ? observer_for(current_) : TreeObserver{};
+                    auto& v   = Agent().GetVehicle();
                     if(!v.IsStateValid())
                         return PlanStatus::kInvalidStart;
                     AddVertex(kNone);
@@ -130,6 +134,8 @@ namespace le_planners::algo
             const int vid = tree_.Size() - 1;
             auto& veh = a.GetVehicle();
             nn_.Add(vid, [this, &veh](const int x, const int y) { return veh.DistanceCfg(tree_[x].cfg, tree_[y].cfg); });
+            if(observer_.on_vertex_added)
+                observer_.on_vertex_added(tree_, vid);
             if(a.HasReachGoal() && detail::EndClearOfReserved(detail::XYs(ExtractTrajectory(tree_, vid)), reserved_,
                                                               current_, opt_.goal_clearance))
                 solved_ = vid;
@@ -142,6 +148,7 @@ namespace le_planners::algo
         ReservationTable            reserved_;
         int                         current_ = kNone;
         Tree                        tree_;
+        TreeObserver                observer_;  ///< of the current robot's tree
         NearestNeighbors            nn_;
         int                         solved_ = kNone;
     };

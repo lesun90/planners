@@ -11,6 +11,7 @@
 #include "le_planners/algo/team.hpp"
 
 #include <algorithm>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -32,6 +33,8 @@ namespace le_planners::algo
     {
     public:
         Metrics* metrics = nullptr;
+        /// The viewer's hooks for robot r's tree, asked for when its tree starts.
+        std::function<TreeObserver(int robot)> observer_for;
 
         PriorityPlanner(std::vector<RobotAgent<V>>& agents, const Roadmap& roadmap, PriorityOptions opt = {})
             : agents_(agents), roadmap_(roadmap), opt_(opt), paths_(agents.size()), reserved_(agents.size())
@@ -62,6 +65,8 @@ namespace le_planners::algo
                         return detail::EndClearOfReserved(detail::XYs(ExtractTrajectory(t, vid)), reserved_, current_,
                                                           opt_.goal_clearance);
                     };
+                    if(observer_for)
+                        tree_->observer = observer_for(current_);
                     if(!tree_->Initialize())
                         return PlanStatus::kInvalidStart;
                 }

@@ -37,6 +37,8 @@ namespace le_planners::algo
         Metrics* metrics = nullptr;
         /// Called after every Extend with the current per-robot trajectories.
         std::function<void(const TeamSolution&)> on_progress;
+        /// The viewer's hooks for robot r's tree in a round (FollowReserved).
+        std::function<FollowReservedHooks(int robot)> hooks_for;
 
         CoordinatedPlanner(std::vector<RobotAgent<V>>& agents, const Roadmap& roadmap, MultiAgentSearchFn search,
                            CoordinatedOptions opt = {})
@@ -212,7 +214,8 @@ namespace le_planners::algo
             {
                 const std::size_t r     = static_cast<std::size_t>(ri);
                 const State&      start = arena_[static_cast<std::size_t>(data[r].back())].first;
-                const auto        res   = agents_[r].FollowRegionPath(start, table, rng, metrics, opt_.follow);
+                const auto        res   = agents_[r].FollowRegionPath(start, table, rng, metrics, opt_.follow,
+                                                                        hooks_for ? hooks_for(ri) : FollowReservedHooks{});
                 if(!res.has_valid_path)
                 {
                     groups_.erase(key);

@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <map>
 #include <utility>
 #include <vector>
@@ -21,6 +22,13 @@ namespace le_planners::algo
         Point2 center{};
         double radius    = 8;  // tube radius
         double reach_tol = 3;  // "reached" tolerance
+    };
+
+    /// The viewer's hooks into one FollowReserved tree.
+    struct FollowReservedHooks
+    {
+        TreeObserver          observer;      ///< each new vertex
+        std::function<void()> on_iteration;  ///< before each extension
     };
 
     /// Time-indexed planar positions of the other robots:
@@ -59,7 +67,8 @@ namespace le_planners::algo
             double           dist2start = 0;
             std::vector<int> vids;
         };
-        Metrics* metrics = nullptr;
+        Metrics*            metrics = nullptr;
+        FollowReservedHooks hooks;
 
         FollowReserved(V& vehicle, std::vector<FollowWaypoint> waypoints, ReservationTable reserved, const int self,
                        Rng& rng, FollowReservedOptions opt = {})
@@ -87,6 +96,8 @@ namespace le_planners::algo
                 const int    gid    = GroupKey(g);
                 const Point2 target = SelectTarget(gid, rng);
                 const int    vid    = SelectVertex(*g, target, rng);
+                if(hooks.on_iteration)
+                    hooks.on_iteration();
                 Extend(vid, target, rng);
                 ++iters_;
                 g->weight *= opt_.select_penalty;
@@ -288,6 +299,8 @@ namespace le_planners::algo
             if(IsReachedGoal(p) && vehicle_.GetSpeed() < opt_.stopped_speed && CheckSolvedReserved(p, time) &&
                next == N() - 1)
                 solved_ = vid;
+            if(hooks.observer.on_vertex_added)
+                hooks.observer.on_vertex_added(tree_, vid);
             return vid;
         }
 

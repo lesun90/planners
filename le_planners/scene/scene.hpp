@@ -35,10 +35,11 @@ namespace le_planners
         std::vector<Disc>     goals;      // one per robot (centre + radius)
         std::optional<CameraHint> camera;
 
-        // ---- parking lots (io/parking.cpp); empty elsewhere ----------------
-        /// Painted lines: drawn on the floor, no collision.
+        // ---- parking lots (io/parking.cpp) and follow scenes (io/loaders.cpp) ----
+        /// Painted lines: drawn on the floor, no collision. Parking: the
+        /// spaces' lines. Follow: the outline of the tubes.
         std::vector<std::vector<Point2>> markings;
-        /// Text on the floor (space names).
+        /// Text on the floor (space names, waypoint numbers).
         std::vector<std::pair<Point2, std::string>> labels;
         /// Parked vehicles: they collide through their footprints, which are
         /// obstacles[parked_obstacle[i]]; a viewer draws them as the robot's

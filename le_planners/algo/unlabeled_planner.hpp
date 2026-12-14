@@ -55,22 +55,31 @@ namespace le_planners::algo
                         return PlanStatus::kInvalidStart;
                 AddVertex(kNone, roadmap_.GoalRegions(), rng);
             }
+            // One iteration is one extension; an action group is kept for
+            // groups_per_action of them.
             TerminationClock clock(term);
+            ActionGroup*     ag   = nullptr;
+            int              left = 0;
             while(!Solved() && !clock.Tick())
             {
-                ActionGroup* ag = SelectMax(actions_);
-                if(!ag)
-                    return PlanStatus::kFailed;
-                Penalize(*ag, actions_);
-                for(int i = 0; i < opt_.groups_per_action && !Solved(); ++i)
+                if(left == 0)
                 {
-                    Group* g = SelectMax(ag->groups);
-                    if(!g)
-                        break;
-                    Penalize(*g, ag->groups);
-                    const int vid = SelectTargetAndVertex(*g, rng);
-                    Extend(*ag, vid, rng);
+                    ag = SelectMax(actions_);
+                    if(!ag)
+                        return PlanStatus::kFailed;
+                    Penalize(*ag, actions_);
+                    left = opt_.groups_per_action;
                 }
+                --left;
+                Group* g = SelectMax(ag->groups);
+                if(!g)
+                {
+                    left = 0;
+                    continue;
+                }
+                Penalize(*g, ag->groups);
+                const int vid = SelectTargetAndVertex(*g, rng);
+                Extend(*ag, vid, rng);
             }
             return Solved() ? PlanStatus::kSolved : PlanStatus::kNotSolved;
         }

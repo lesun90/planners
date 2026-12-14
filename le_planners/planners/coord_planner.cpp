@@ -33,13 +33,22 @@ namespace le_planners::planners
             algo::CoordinatedPlanner<Vehicle> planner(agents, rm, BindSearch(opt_.search(), rm, search), o);
             planner.metrics = &ctx.metrics;
             if(!ctx.listeners.Empty())
+            {
+                // Each robot's tree in a round, one viewer iteration per extension;
+                // the motion kept after each round as the best path.
+                planner.hooks_for = [&ctx](const int robot)
+                { return algo::FollowReservedHooks{TreeEdges(ctx, robot), [&ctx] { ctx.listeners.OnIteration(); }}; };
                 planner.on_progress = [&ctx](const algo::TeamSolution& sol)
                 {
                     for(std::size_t r = 0; r < sol.robots.size(); ++r)
-                        for(std::size_t i = 1; i < sol.robots[r].cfgs.size(); ++i)
-                            ctx.listeners.OnTreeEdge(static_cast<int>(r), algo::XY(sol.robots[r].cfgs[i - 1]),
-                                                     algo::XY(sol.robots[r].cfgs[i]));
+                    {
+                        std::vector<Point2> path;
+                        for(const auto& c : sol.robots[r].cfgs)
+                            path.push_back(algo::XY(c));
+                        ctx.listeners.OnBestPath(static_cast<int>(r), path, sol.robots[r].Length());
+                    }
                 };
+            }
             const auto status = planner.Run(ctx.termination, ctx.rng);
             return Finish("coord", status, planner.Solution(), p, ctx, start);
         }

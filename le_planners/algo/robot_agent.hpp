@@ -142,7 +142,8 @@ namespace le_planners::algo
         /// Plan with FollowReserved
         /// along the current region path, starting from `start`.
         FollowReservedResult FollowRegionPath(const State& start, const ReservationTable& reserved, Rng& rng,
-                                              Metrics* metrics, const FollowReservedOptions& fopt = {})
+                                              Metrics* metrics, const FollowReservedOptions& fopt = {},
+                                              FollowReservedHooks hooks = {})
         {
             vehicle_->SetState(start);
             std::vector<FollowWaypoint> wps;
@@ -160,6 +161,7 @@ namespace le_planners::algo
             wps.back().reach_tol = 2.5;
             FollowReserved<V> fp(*vehicle_, std::move(wps), reserved, id_, rng, fopt);
             fp.metrics = metrics;
+            fp.hooks   = std::move(hooks);
             FollowReservedResult res;
             for(int i = 0; i < 5 && !res.has_valid_path; ++i)
                 res = fp.Run(rng);

@@ -30,7 +30,8 @@ namespace le_planners::planners
             o.reserve_clearance = opt_.reserve_clearance();
             o.goal_clearance    = opt_.goal_clearance();
             algo::PriorityPlanner<Vehicle> planner(agents, rm, o);
-            planner.metrics   = &ctx.metrics;
+            planner.metrics      = &ctx.metrics;
+            planner.observer_for = [&ctx](const int robot) { return TreeEdges(ctx, robot); };
             const auto status = planner.Run(ctx.termination, ctx.rng);
             return Finish("priority", status, planner.Solution(), p, ctx, start);
         }

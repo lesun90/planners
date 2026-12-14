@@ -31,7 +31,8 @@ namespace le_planners::planners
             o.goal_clearance    = opt_.goal_clearance();
             o.nn.backend = opt_.nearest_neighbors() == config::NN_LINEAR ? algo::NnBackend::kLinear : algo::NnBackend::kGnat;
             algo::PriorityRrtPlanner<Vehicle> planner(agents, o);
-            planner.metrics   = &ctx.metrics;
+            planner.metrics      = &ctx.metrics;
+            planner.observer_for = [&ctx](const int robot) { return TreeEdges(ctx, robot); };
             const auto status = planner.Run(ctx.termination, ctx.rng);
             return Finish("priority_rrt", status, planner.Solution(), p, ctx, start);
         }
