@@ -25,12 +25,42 @@ drive_value = "{length:.1f} m"
 result = "{status}"
 result_value = "planned in {seconds:.1f} s"
 
+[hybrid_astar]
+hide = ["open"]
+zoom = 14
+search = "Hybrid A* expands arcs; the cones close the middle aisle"
+search_value = "{iteration:,} expansions"
+found = "It goes round by the top lane; a Reeds-Shepp curve reaches C4"
+found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
+drive = "The car drives it"
+result = "Parked nose in · {length:.1f} m · direction switches: {DirectionSwitches:.0f}"
+
+[park]
+hide = ["open"]
+zoom = 14
+search = "Hybrid A* expands arcs, forward and backward"
+search_value = "{iteration:,} expansions"
+found = "A Reeds-Shepp curve reaches space B3"
+found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
+drive = "The car drives it"
+result = "Parked nose in · {length:.1f} m · direction switches: {DirectionSwitches:.0f}"
+
+[park_reverse]
+hide = ["open"]
+zoom = 14
+search = "Hybrid A* expands arcs, forward and backward"
+search_value = "{iteration:,} expansions"
+found = "A Reeds-Shepp curve backs into space B6"
+found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
+drive = "The car drives it; dashed parts in reverse"
+result = "Backed in · {length:.1f} m · direction switches: {DirectionSwitches:.0f}"
+
 [park_parallel]
 hide = ["open"]
 zoom = 14
 search = "Hybrid A* expands arcs, forward and backward"
 search_value = "{iteration:,} expansions"
-found = "A Reeds-Shepp curve reaches the space"
+found = "A Reeds-Shepp curve reaches space P3"
 found_value = "{Expansions:,.0f} expansions · {seconds:.1f} s"
 drive = "The car drives it; dashed parts in reverse"
-result = "Parked · {length:.1f} m · {DirectionSwitches:.0f} direction switches"
+result = "Parked · {length:.1f} m · direction switches: {DirectionSwitches:.0f}"

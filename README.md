@@ -18,7 +18,7 @@ You need only Docker. The first command builds the Docker image, which takes som
 | No paper ([project page](https://withduong.com/research/wp-follow-mp/)) | Waypoint following inside tubes, with a car | `./le run configs/follow.conf --viz` |
 | | Waypoint following with a car that pulls 3 trailers | `./le run configs/follow_snake.conf --viz` |
 | [Report](docs/rrt_star_report.md) | RRT*, anytime: the path gets shorter until the time limit | `./le run configs/rrt_star.conf --viz` |
-| [Report](docs/hybrid_astar_report.md) | Hybrid A*: a car parks in a space of a parking lot, nose in | `./le run configs/park.conf --viz` |
+| [Page](docs/planners/hybrid_astar.md) | Hybrid A*: a car parks in a space of a parking lot, nose in | `./le run configs/park.conf --viz` |
 | | Backed in; parallel, between two parked cars | `./le run configs/park_reverse.conf --viz`<br>`./le run configs/park_parallel.conf --viz` |
 
 The command prints a link, such as `http://localhost:9090/tamp/`. Open it in a browser. Ctrl-C stops the planner; the page stays.
@@ -37,7 +37,7 @@ The viewer steps through a run one iteration at a time.
 
 Each robot is drawn as its model: a car, a car with trailers, the TAMP robot with its pick-up arm, or the round robot of RRT*. Parts of a solution driven backwards are dashed. `http://localhost:9090/` lists the runs. Set `LE_VIZ_PORT` to use another port.
 
-A link can open a run at a place: `?solution=end` (the robots at their goals), `?it=500` (iteration 500), `?view=2d`. Example: `http://localhost:9090/park_parallel/?solution=end&view=2d`.
+A link can open a run at a place: `?solution=end` (the robots at their goals), `?it=500` (iteration 500), `?view=2d`, `?clean` (the drawing alone), `?hide=open,tree` (those layers off, by the names in **Layers**). Example: `http://localhost:9090/park_parallel/?solution=end&view=2d`.
 
 ## Use the framework
 
