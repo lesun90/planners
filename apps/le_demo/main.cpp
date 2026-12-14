@@ -13,6 +13,7 @@
 
 #include "le_planners/abstraction/abstraction.hpp"
 #include "le_planners/io/loaders.hpp"
+#include "le_planners/io/parking.hpp"
 #include "le_planners/io/overrides.hpp"
 #include "le_planners/io/paths.hpp"
 #include "le_planners/planning/planner.hpp"
@@ -181,6 +182,8 @@ namespace
             return le_planners::io::LoadFollowScene(src.follow(), paths);
         if(src.has_tamp())
             return le_planners::tamp::LoadProblem(paths.Resolve(src.tamp().problem_file())).MakeScene();
+        if(src.has_parking())
+            return le_planners::io::LoadParkingScene(src.parking(), paths, cfg.has_seed() ? cfg.seed() : 1);
         throw le_planners::ConfigError("the config has no `scene` section");
     }
 

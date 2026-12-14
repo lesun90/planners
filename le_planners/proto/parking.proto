@@ -1,0 +1,94 @@
+// A parking lot (data/parking/*.textproto, protobuf text format): rows of
+// spaces, parked cars, obstacles, painted lines, and where the car comes in.
+// A run config picks the lot, a free space and the way to park in it:
+//
+//   scene { parking { lot_file: "data/parking/lot.textproto" space: "B4" maneuver: REVERSE_IN } }
+//
+// le_planners/io/parking.cpp turns it into a Scene: the parked cars and the
+// obstacles collide, the lines are only drawn, and the goal is a pose with
+// the space as the region the car's footprint must end inside.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/common.proto";
+
+message ParkingLot {
+  Vec2 min = 1;                      // the lot, inside its boundary walls
+  Vec2 max = 2;
+  Pose entrance = 3;                 // the car's start, unless the run config gives one
+  repeated SpaceRow rows = 4;
+  repeated LotObstacle obstacles = 5;
+  optional double parked_car_length = 6;  // 4: the parked cars' footprints
+  optional double parked_car_width = 7;   // 1.8
+  optional double line_width = 8;         // 0.12: painted lines (drawn only)
+}
+
+// x, y and a heading in degrees.
+message Pose {
+  double x = 1;
+  double y = 2;
+  double theta_deg = 3;
+}
+
+// A row of spaces side by side. `entry` is the corner of the first space on
+// the aisle side; `into_deg` points from the aisle into the spaces (the
+// heading of a car parked nose in). The spaces follow one another to the
+// right of that direction. Space k (1-based) is named `name` + k.
+message SpaceRow {
+  string name = 1;
+  Vec2 entry = 2;
+  double into_deg = 3;
+  int32 count = 4;
+  double width = 5;                  // along the row
+  double depth = 6;                  // into the space
+  // Parallel spaces: the car parks along the row, heading the way the row
+  // goes (into_deg - 90). Otherwise the car parks along into_deg.
+  bool parallel = 7;
+  repeated int32 free = 8;           // the spaces with no car; the others hold one
+}
+
+// An obstacle that collides: a box, a round one (pillar, cone, tree) or any
+// convex polygon. `kind` only changes how the viewer draws it.
+message LotObstacle {
+  oneof shape {
+    Box box = 1;
+    Round round = 2;
+    PolygonShape polygon = 3;
+  }
+  string kind = 4;                   // wall | island | pillar | cone | ...
+}
+
+message Box {
+  Vec2 min = 1;
+  Vec2 max = 2;
+}
+
+message Round {
+  Vec2 center = 1;
+  double radius = 2;
+}
+
+message PolygonShape {
+  repeated Vec2 points = 1;
+}
+
+enum ParkingManeuver {
+  NOSE_IN = 0;                       // perpendicular space, front first
+  REVERSE_IN = 1;                    // perpendicular space, back first: the car ends facing the aisle
+  PARALLEL = 2;                      // parallel space, heading along the row
+}
+
+// One query: the lot, the space to park in, and how.
+message ParkingScene {
+  string lot_file = 1;
+  string space = 2;                  // e.g. "B4"; must be free
+  ParkingManeuver maneuver = 3;
+  Pose start = 4;                    // default: the lot's entrance
+  optional double position_tolerance = 5;     // 0.3 m from the space's centre
+  optional double heading_tolerance_deg = 6;  // 5
+  // Moves the start by up to this much, drawn from the run's seed, so that a
+  // benchmark of a deterministic planner (Hybrid A*) gets a spread over seeds.
+  optional double start_jitter_m = 7;         // 0
+  optional double start_jitter_deg = 8;       // 0
+}

@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <vector>
 
 namespace le_planners::algo
 {
@@ -59,5 +60,20 @@ namespace le_planners::algo
         const double d3 = PointSegmentDistanceSquared(p3, p1, p2);
         const double d4 = PointSegmentDistanceSquared(p4, p1, p2);
         return std::sqrt(std::min({d1, d2, d3, d4}));
+    }
+
+    /// True if p is inside the convex counter-clockwise polygon `poly`, or
+    /// on its boundary (within `eps`).
+    [[nodiscard]] inline bool InsideConvex(const Point2& p, const std::vector<Point2>& poly, const double eps = 1e-9)
+    {
+        const std::size_t n = poly.size();
+        for(std::size_t i = 0; i < n; ++i)
+        {
+            const Point2& a = poly[i];
+            const Point2& b = poly[(i + 1) % n];
+            if((b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0]) < -eps * PointDistance(a, b))
+                return false;
+        }
+        return n >= 3;
     }
 }

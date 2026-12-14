@@ -1,5 +1,7 @@
 #include "le_planners/planners/common.hpp"
 
+#include "le_planners/algo/geometry2d.hpp"
+
 #include <cmath>
 #include <limits>
 #include <numbers>
@@ -106,6 +108,51 @@ namespace le_planners::planners
         return obs;
     }
 
+    void DrivingMetrics(const PlanningProblem& p, const algo::TeamSolution& solution, algo::Metrics& m)
+    {
+        if(solution.robots.size() != 1 || solution.robots[0].cfgs.size() < 2)
+            return;
+        // Backward when the step goes against the heading.
+        const auto& cfgs = solution.robots[0].cfgs;
+        double      backward = 0;
+        int         switches = 0, gear = 0;
+        for(std::size_t i = 1; i < cfgs.size(); ++i)
+        {
+            const double dx = cfgs[i][0] - cfgs[i - 1][0], dy = cfgs[i][1] - cfgs[i - 1][1];
+            const double along = dx * std::cos(cfgs[i - 1][2]) + dy * std::sin(cfgs[i - 1][2]);
+            if(std::abs(along) < 1e-6)
+                continue;
+            const int g = along > 0 ? 1 : -1;
+            if(g < 0)
+                backward += std::hypot(dx, dy);
+            switches += gear != 0 && g != gear;
+            gear = g;
+        }
+        m.Set("BackwardLength", backward);
+        m.Set("DirectionSwitches", switches);
+        // Parking: how far from the goal pose it ends, and whether the
+        // robot's footprint is inside the space.
+        if(p.scene.goal_poses.empty() || p.vehicles.empty())
+            return;
+        const auto& goal = p.scene.goal_poses[0];
+        const Cfg&  end  = cfgs.back();
+        m.Set("FinalPositionError", algo::PointDistance(algo::XY(end), algo::XY(goal.pose)));
+        const double heading = std::abs(algo::AngleNormalize(end[2] - goal.pose[2], -std::numbers::pi));
+        m.Set("FinalHeadingErrorDeg", heading * 180 / std::numbers::pi);
+        if(goal.region.empty())
+            return;
+        bool inside = true;
+        for(const auto& poly : p.vehicles[0]->Footprint(end))
+            for(const auto& v : poly.Vertices())
+                inside = inside && algo::InsideConvex(v, goal.region, 1e-6);
+        m.Set("InsideSpace", inside ? 1 : 0);
+        // Parked: inside the space, and within the goal's tolerances.
+        m.Set("Parked", inside && heading <= goal.heading_tol + 1e-9 &&
+                                algo::PointDistance(algo::XY(end), algo::XY(goal.pose)) <= goal.position_tol + 1e-9
+                            ? 1
+                            : 0);
+    }
+
     PlannerResult Finish(const std::string& name, const PlanStatus status, algo::TeamSolution solution,
                          PlanningProblem& p, PlannerContext& ctx, const std::chrono::steady_clock::time_point start,
                          const std::function<void(PlannerResult&)>& extra)
@@ -119,7 +166,10 @@ namespace le_planners::planners
         ctx.metrics.Set("TotalRunTime", r.seconds);
         ctx.metrics.Set("NrRobots", static_cast<double>(p.vehicles.size()));
         if(status == PlanStatus::kSolved)
+        {
             ctx.metrics.Set("AvgPathLength", r.solution.AveragePathLength());
+            DrivingMetrics(p, r.solution, ctx.metrics);
+        }
         r.metrics = ctx.metrics;
         if(extra)
             extra(r);

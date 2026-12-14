@@ -8,6 +8,7 @@
 
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace le_planners
@@ -33,6 +34,23 @@ namespace le_planners
         std::vector<Cfg>      starts;     // one per robot
         std::vector<Disc>     goals;      // one per robot (centre + radius)
         std::optional<CameraHint> camera;
+
+        // ---- parking lots (io/parking.cpp); empty elsewhere ----------------
+        /// Painted lines: drawn on the floor, no collision.
+        std::vector<std::vector<Point2>> markings;
+        /// Text on the floor (space names).
+        std::vector<std::pair<Point2, std::string>> labels;
+        /// Parked vehicles: they collide through their footprints, which are
+        /// obstacles[parked_obstacle[i]]; a viewer draws them as the robot's
+        /// model at parked[i] instead.
+        std::vector<Cfg>         parked;
+        std::vector<std::size_t> parked_obstacle;
+        /// Empty, or one per obstacle: what it is (wall, island, pillar, cone,
+        /// parked_car, ...), for drawing.
+        std::vector<std::string> obstacle_kinds;
+        /// Empty, or one per robot: the pose each robot must end at (the
+        /// goal discs above stay, centred on it, for planners that ignore it).
+        std::vector<algo::GoalPose> goal_poses;
         std::string           name;
 
         /// Four walls of `thickness` centred on the

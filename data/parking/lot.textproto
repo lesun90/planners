@@ -1,0 +1,68 @@
+# proto-file: le_planners/proto/parking.proto
+# proto-message: le_planners.config.ParkingLot
+#
+# A parking lot of 60 m x 44 m for the framework's car (body 4 m x 1.5 m,
+# 1.9 m with the wheels). Spaces are 2.6 m x 5.5 m; parallel ones 5.25 m long, so
+# a free one leaves 6.5 m between the parked cars: the car must back in.
+#
+#   y  22 +----------------------------------------------------------+
+#         |      P1   P2  [P3]  P4   P5   P6     (parallel, by the wall)
+#         |  top lane                                                |
+#      13 |      D1 [D2] D3 ... [D8] ... D12  ||                     |
+#         |  aisle 2         cones |                right passage    |
+#       1 |      C12 ... [C9] ... [C4] ... C1 ||                     |
+#         |      B1 B2 [B3] .. [B6] ... [B12] ||  island             |
+#     -10 |  aisle 1 (dead end on the right)  | building             |
+#         |  entrance  A12 ... [A10] ... [A3] ... A1                 |
+#     -22 +----------------------------------------------------------+
+#        -30        -10                      21.2                   30
+#
+# Aisle 1 reaches the other aisles only on the left. The cones close aisle 2
+# at x = 4.5: from the left, the spaces beyond them are reached by the top
+# lane and the right passage.
+
+min { x: -30 y: -22 }
+max { x: 30 y: 22 }
+entrance { x: -24 y: -19 theta_deg: 0 }
+
+rows { name: "A" entry { x: 21.2 y: -16.5 } into_deg: -90 count: 12 width: 2.6 depth: 5.5 free: [3, 7, 10] }
+rows { name: "B" entry { x: -10 y: -10 } into_deg: 90 count: 12 width: 2.6 depth: 5.5 free: [3, 6, 12] }
+rows { name: "C" entry { x: 21.2 y: 1 } into_deg: -90 count: 12 width: 2.6 depth: 5.5 free: [4, 9] }
+rows { name: "D" entry { x: -10 y: 7.5 } into_deg: 90 count: 12 width: 2.6 depth: 5.5 free: [2, 8] }
+rows { name: "P" entry { x: -8 y: 19.4 } into_deg: 90 count: 6 width: 5.0 depth: 2.6 parallel: true free: [3] }
+
+# The building at the end of aisle 1, and the planted islands at the row ends.
+obstacles { kind: "wall" box { min { x: 21.2 y: -22 } max { x: 30 y: -10 } } }
+obstacles { kind: "island" box { min { x: 21.2 y: -10 } max { x: 22.8 y: 1 } } }
+obstacles { kind: "island" box { min { x: 21.2 y: 7.5 } max { x: 22.8 y: 13 } } }
+obstacles { kind: "island" box { min { x: -11.6 y: -22 } max { x: -10 y: -16.5 } } }
+obstacles { kind: "island" box { min { x: -11.6 y: -10 } max { x: -10 y: 1 } } }
+obstacles { kind: "island" box { min { x: -11.6 y: 7.5 } max { x: -10 y: 13 } } }
+obstacles { kind: "island" box { min { x: 26 y: -10 } max { x: 30 y: 1 } } }
+obstacles { kind: "island" box { min { x: -30 y: -6 } max { x: -19 y: 16 } } }
+
+# Trees on the big island are inside it; these stand at its corners.
+obstacles { kind: "tree" round { center { x: -18.4 y: -6.6 } radius: 0.5 } }
+obstacles { kind: "tree" round { center { x: -18.4 y: 16.6 } radius: 0.5 } }
+
+# Low curbs on the back lines of rows B/C and D: no driving through a free space.
+obstacles { kind: "curb" box { min { x: -10 y: -4.6 } max { x: 21.2 y: -4.4 } } }
+obstacles { kind: "curb" box { min { x: -10 y: 12.9 } max { x: 21.2 y: 13.1 } } }
+
+# Pillars on the back lines of rows B/C and D.
+obstacles { kind: "pillar" box { min { x: -5 y: -4.7 } max { x: -4.6 y: -4.3 } } }
+obstacles { kind: "pillar" box { min { x: 0.2 y: -4.7 } max { x: 0.6 y: -4.3 } } }
+obstacles { kind: "pillar" box { min { x: 5.4 y: -4.7 } max { x: 5.8 y: -4.3 } } }
+obstacles { kind: "pillar" box { min { x: 10.6 y: -4.7 } max { x: 11 y: -4.3 } } }
+obstacles { kind: "pillar" box { min { x: 15.8 y: -4.7 } max { x: 16.2 y: -4.3 } } }
+obstacles { kind: "pillar" box { min { x: -5 y: 12.8 } max { x: -4.6 y: 13.2 } } }
+obstacles { kind: "pillar" box { min { x: 5.4 y: 12.8 } max { x: 5.8 y: 13.2 } } }
+obstacles { kind: "pillar" box { min { x: 15.8 y: 12.8 } max { x: 16.2 y: 13.2 } } }
+
+# Cones across aisle 2.
+obstacles { kind: "cone" round { center { x: 4.5 y: 1.5 } radius: 0.25 } }
+obstacles { kind: "cone" round { center { x: 4.5 y: 2.6 } radius: 0.25 } }
+obstacles { kind: "cone" round { center { x: 4.5 y: 3.7 } radius: 0.25 } }
+obstacles { kind: "cone" round { center { x: 4.5 y: 4.8 } radius: 0.25 } }
+obstacles { kind: "cone" round { center { x: 4.5 y: 5.9 } radius: 0.25 } }
+obstacles { kind: "cone" round { center { x: 4.5 y: 7.0 } radius: 0.25 } }

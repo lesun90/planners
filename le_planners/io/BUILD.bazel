@@ -5,11 +5,13 @@ cc_library(
     srcs = [
         "loaders.cpp",
         "overrides.cpp",
+        "parking.cpp",
         "paths.cpp",
     ],
     hdrs = [
         "loaders.hpp",
         "overrides.hpp",
+        "parking.hpp",
         "paths.hpp",
     ],
     visibility = ["//visibility:public"],

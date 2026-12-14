@@ -11,6 +11,7 @@ syntax = "proto3";
 package le_planners.config;
 
 import "le_planners/proto/common.proto";
+import "le_planners/proto/parking.proto";
 import "le_planners/proto/planners/centralized.proto";
 import "le_planners/proto/planners/coop.proto";
 import "le_planners/proto/planners/coord.proto";
@@ -58,6 +59,7 @@ message SceneSource {
     MultiRobotScene multi_robot = 1;
     FollowScene follow = 2;
     TampScene tamp = 3;
+    ParkingScene parking = 4;         // a parking lot (le_planners/proto/parking.proto)
   }
 }
 

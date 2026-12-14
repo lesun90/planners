@@ -9,6 +9,7 @@ proto_library(
         "abstraction.proto",
         "bench.proto",
         "common.proto",
+        "parking.proto",
         "result.proto",
         "robots.proto",
         "run_config.proto",

@@ -64,6 +64,12 @@ namespace le_planners::planners
     /// Points every vehicle's metrics sink at the context's metrics.
     void WireMetrics(PlanningProblem& p, PlannerContext& ctx);
 
+    /// One robot's solution, driven: BackwardLength and DirectionSwitches;
+    /// with a goal pose (parking), FinalPositionError, FinalHeadingErrorDeg,
+    /// InsideSpace (its footprint in the space) and Parked (inside, and
+    /// within the tolerances). Finish adds them for every solved run.
+    void DrivingMetrics(const PlanningProblem& p, const algo::TeamSolution& solution, algo::Metrics& m);
+
     /// Fills seconds/metrics/status and notifies the listeners. `extra` fills
     /// the planner's own fields (tracks, robot shapes) before they are notified.
     PlannerResult Finish(const std::string& name, PlanStatus status, algo::TeamSolution solution, PlanningProblem& p,

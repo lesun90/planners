@@ -67,6 +67,18 @@ namespace le_planners::algo
         [[nodiscard]] Point2 Center() const { return {x, y}; }
     };
 
+    /// A goal pose (parking): the robot must end at `pose`, within
+    /// `position_tol` and `heading_tol`, and, if `region` is not empty, with
+    /// its footprint inside that convex polygon (counter-clockwise), such as
+    /// the lines of a parking space.
+    struct GoalPose
+    {
+        Cfg                 pose{};
+        double              position_tol = 0.3;
+        double              heading_tol  = 0.087;  ///< radians (5 degrees)
+        std::vector<Point2> region;
+    };
+
     /// Why a run stopped (kNone: it finished, e.g. solved, before any limit).
     enum class StopReason
     {
