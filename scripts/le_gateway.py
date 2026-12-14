@@ -328,6 +328,8 @@ async def send_trace(writer, path: Path, start: int, live: bool):
         with path.open("rb") as f:
             f.seek(start)
             data = f.read(CHUNK)
+            while b"\n" not in data and len(data) % CHUNK == 0 and data:
+                data += f.read(CHUNK)  # one line longer than CHUNK: send it whole
     except OSError:
         return await respond(writer, "404 Not Found", b"no trace", "text/plain")
     if not data.endswith(b"\n"):
