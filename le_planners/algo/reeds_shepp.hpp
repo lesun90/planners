@@ -20,6 +20,7 @@
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <vector>
 
 namespace le_planners::algo
 {
@@ -123,21 +124,49 @@ namespace le_planners::algo
 
         [[nodiscard]] Path Connect(const Cfg& a, const Cfg& b) const
         {
-            // The goal in the frame of the start, scaled by 1/rho.
-            const double dx = b[0] - a[0], dy = b[1] - a[1], c = std::cos(a[2]), s = std::sin(a[2]);
-            const double x = (c * dx + s * dy) / rho_, y = (-s * dx + c * dy) / rho_, phi = b[2] - a[2];
-            Path p;
-            p.start = a;
-            p.rho   = rho_;
-            Csc(x, y, phi, p);
-            Ccc(x, y, phi, p);
-            Cccc(x, y, phi, p);
-            Ccsc(x, y, phi, p);
-            Ccscc(x, y, phi, p);
-            return p;
+            Best best;
+            best.p.start = a;
+            best.p.rho   = rho_;
+            Words(a, b, best);
+            return best.p;
+        }
+
+        /// Every word that joins a to b (up to 48), in no order: the shortest
+        /// is Connect's. A planner whose cost is not the length (Hybrid A*:
+        /// gear switches cost extra) picks among them.
+        [[nodiscard]] std::vector<Path> ConnectAll(const Cfg& a, const Cfg& b) const
+        {
+            All all{a, rho_, {}};
+            Words(a, b, all);
+            return std::move(all.paths);
         }
 
     private:
+        /// Where the words go: the shortest kept, or all of them.
+        struct Best
+        {
+            Path p;
+        };
+        struct All
+        {
+            Cfg               start;
+            double            rho;
+            std::vector<Path> paths;
+        };
+
+        template <typename Out>
+        void Words(const Cfg& a, const Cfg& b, Out& out) const
+        {
+            // The goal in the frame of the start, scaled by 1/rho.
+            const double dx = b[0] - a[0], dy = b[1] - a[1], c = std::cos(a[2]), s = std::sin(a[2]);
+            const double x = (c * dx + s * dy) / rho_, y = (-s * dx + c * dy) / rho_, phi = b[2] - a[2];
+            Csc(x, y, phi, out);
+            Ccc(x, y, phi, out);
+            Cccc(x, y, phi, out);
+            Ccsc(x, y, phi, out);
+            Ccscc(x, y, phi, out);
+        }
+
         static constexpr double kPi   = std::numbers::pi;
         static constexpr double kZero = 1e-9;  // tolerance of the sign tests, as in OMPL (10 * eps)
 
@@ -190,8 +219,9 @@ namespace le_planners::algo
         }
 
         /// Keeps the word if it is shorter than the best so far.
-        static void Offer(Path& p, const std::size_t word, const std::array<double, 5>& seg)
+        static void Offer(Best& best, const std::size_t word, const std::array<double, 5>& seg)
         {
+            Path& p     = best.p;
             double total = 0;
             for(const double v : seg)
                 total += std::abs(v);
@@ -201,6 +231,19 @@ namespace le_planners::algo
                 p.seg   = seg;
                 p.total = total;
             }
+        }
+        /// Keeps every word.
+        static void Offer(All& all, const std::size_t word, const std::array<double, 5>& seg)
+        {
+            Path p;
+            p.start = all.start;
+            p.rho   = all.rho;
+            p.word  = kWords[word];
+            p.seg   = seg;
+            p.total = 0;
+            for(const double v : seg)
+                p.total += std::abs(v);
+            all.paths.push_back(p);
         }
 
         // ---- 8.1 and 8.2: CSC ---------------------------------------------
@@ -230,7 +273,8 @@ namespace le_planners::algo
             }
             return false;
         }
-        static void Csc(const double x, const double y, const double phi, Path& p)
+        template <typename Out>
+        static void Csc(const double x, const double y, const double phi, Out& p)
         {
             double t = 0, u = 0, v = 0;
             if(LpSpLp(x, y, phi, t, u, v))
@@ -266,7 +310,8 @@ namespace le_planners::algo
             }
             return false;
         }
-        static void Ccc(const double x, const double y, const double phi, Path& p)
+        template <typename Out>
+        static void Ccc(const double x, const double y, const double phi, Out& p)
         {
             double t = 0, u = 0, v = 0;
             if(LpRmL(x, y, phi, t, u, v))
@@ -317,7 +362,8 @@ namespace le_planners::algo
             }
             return false;
         }
-        static void Cccc(const double x, const double y, const double phi, Path& p)
+        template <typename Out>
+        static void Cccc(const double x, const double y, const double phi, Out& p)
         {
             double t = 0, u = 0, v = 0;
             if(LpRupLumRm(x, y, phi, t, u, v))
@@ -368,7 +414,8 @@ namespace le_planners::algo
             }
             return false;
         }
-        static void Ccsc(const double x, const double y, const double phi, Path& p)
+        template <typename Out>
+        static void Ccsc(const double x, const double y, const double phi, Out& p)
         {
             constexpr double h = 0.5 * kPi;
             double           t = 0, u = 0, v = 0;
@@ -426,7 +473,8 @@ namespace le_planners::algo
             }
             return false;
         }
-        static void Ccscc(const double x, const double y, const double phi, Path& p)
+        template <typename Out>
+        static void Ccscc(const double x, const double y, const double phi, Out& p)
         {
             constexpr double h = 0.5 * kPi;
             double           t = 0, u = 0, v = 0;

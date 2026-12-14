@@ -167,4 +167,25 @@ namespace le_planners::algo::testing
             EXPECT_LE(switches, p.Cusps());
         }
     }
+
+    TEST(ReedsSheppConnector, ConnectAllHoldsTheShortestAndOnlyValidPaths)
+    {
+        const ReedsSheppConnector rs(2.0);
+        Rng                       rng(7);
+        for(int i = 0; i < 500; ++i)
+        {
+            const Cfg  a = RandomCfg(rng, 10), b = RandomCfg(rng, 10);
+            const auto all = rs.ConnectAll(a, b);
+            ASSERT_FALSE(all.empty());
+            double shortest = kInfinity;
+            for(const auto& p : all)
+            {
+                ExpectEndsAt(p, a, b, 1e-6);
+                shortest = std::min(shortest, p.Length());
+            }
+            EXPECT_NEAR(shortest, rs.Connect(a, b).Length(), 1e-12);
+            if(HasFailure())
+                break;
+        }
+    }
 }
