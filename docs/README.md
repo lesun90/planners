@@ -21,6 +21,7 @@ One page per planner: a GIF of the search, the commands to run it, how it works 
 
 ## Also
 
+- [Architecture](architecture.md): the layers, drawn from the Bazel graph; the planner interface; same seed, same run.
 - [Papers](papers/README.md): the four papers, and where each lives in the code.
 - [The main README](../README.md): install, the viewer, configs, saved runs, adding a planner.
 - The GIFs come from [`scripts/media/capture.py`](../scripts/media/capture.py), which drives the viewer in headless Chrome; [`stories.toml`](../scripts/media/stories.toml) holds each demo's captions.

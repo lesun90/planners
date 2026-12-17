@@ -125,6 +125,8 @@ coop {
 
 ### Add a planner
 
+How the code is laid out, and the rules each layer follows: [docs/architecture.md](docs/architecture.md).
+
 ```bash
 ./le new planner foo
 ./le test //tests/algo:foo_test
