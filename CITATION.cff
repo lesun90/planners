@@ -1,0 +1,83 @@
+cff-version: 1.2.0
+message: "If you use le_planners, cite it as below, and the papers of the planners you use (listed under references)."
+type: software
+title: "le_planners: motion planning with dynamics in C++"
+abstract: >-
+  Motion planners for robots with dynamics, in C++20: one robot, robot teams,
+  task-and-motion planning, and car parking. The abstraction-guided planner
+  (IROS 2014), INTERACT (JETAI 2016) and the cooperative multi-robot planner
+  (ICAPS 2017, JAIR 2018) implement the papers listed below; RRT, RRT*,
+  Hybrid A* and the multi-robot baselines run on the same interface.
+authors:
+  - given-names: Duong
+    family-names: Le
+repository-code: "https://github.com/lesun90/planners"
+url: "https://withduong.com/research/"
+keywords:
+  - motion planning
+  - kinodynamic motion planning
+  - sampling-based motion planning
+  - multi-robot motion planning
+  - task and motion planning
+  - RRT
+  - RRT*
+  - Hybrid A*
+  - robotics
+  - C++
+references:
+  - type: conference-paper
+    title: "Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions"
+    authors:
+      - given-names: Duong
+        family-names: Le
+      - given-names: Erion
+        family-names: Plaku
+    collection-title: "2014 IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+    conference:
+      name: "IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS)"
+      city: Chicago
+    year: 2014
+    doi: "10.1109/IROS.2014.6942563"
+  - type: article
+    title: "Interactive Search for Action and Motion Planning with Dynamics"
+    authors:
+      - given-names: Erion
+        family-names: Plaku
+      - given-names: Duong
+        family-names: Le
+    journal: "Journal of Experimental & Theoretical Artificial Intelligence"
+    volume: 28
+    issue: 5
+    start: 849
+    end: 869
+    year: 2016
+    doi: "10.1080/0952813X.2016.1146348"
+  - type: conference-paper
+    title: "Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics"
+    authors:
+      - given-names: Duong
+        family-names: Le
+      - given-names: Erion
+        family-names: Plaku
+    collection-title: "Proceedings of the International Conference on Automated Planning and Scheduling (ICAPS)"
+    conference:
+      name: "International Conference on Automated Planning and Scheduling (ICAPS)"
+    volume: 27
+    issue: 1
+    start: 513
+    end: 521
+    year: 2017
+    doi: "10.1609/icaps.v27i1.13854"
+  - type: article
+    title: "Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning"
+    authors:
+      - given-names: Duong
+        family-names: Le
+      - given-names: Erion
+        family-names: Plaku
+    journal: "Journal of Artificial Intelligence Research"
+    volume: 63
+    start: 361
+    end: 390
+    year: 2018
+    doi: "10.1613/jair.1.11244"

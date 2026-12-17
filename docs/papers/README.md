@@ -4,10 +4,10 @@ The research planners in le_planners come from these papers. Code comments cite 
 
 | Tag | Paper | PDF |
 |---|---|---|
-| **[IROS14]** | D. Le and E. Plaku. *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions.* IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2014. | [le2014.pdf](le2014.pdf) |
-| **[JETAI16]** | E. Plaku and D. Le. *Interactive Search for Action and Motion Planning with Dynamics.* Journal of Experimental & Theoretical Artificial Intelligence 28, 2016. | [PaperJETAI16.pdf](PaperJETAI16.pdf) |
-| **[ICAPS17]** | D. Le and E. Plaku. *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics.* International Conference on Automated Planning and Scheduling (ICAPS), 2017. | [PaperICAPS17.pdf](PaperICAPS17.pdf) |
-| **[JAIR18]** | D. Le and E. Plaku. *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning.* Journal of Artificial Intelligence Research 63, pp. 361–390, 2018. | [PaperJAIR18.pdf](PaperJAIR18.pdf) |
+| **[IROS14]** | D. Le and E. Plaku. *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions.* IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2014. [doi:10.1109/IROS.2014.6942563](https://doi.org/10.1109/IROS.2014.6942563) | [le2014.pdf](le2014.pdf) |
+| **[JETAI16]** | E. Plaku and D. Le. *Interactive Search for Action and Motion Planning with Dynamics.* Journal of Experimental & Theoretical Artificial Intelligence 28(5), pp. 849–869, 2016. [doi:10.1080/0952813X.2016.1146348](https://doi.org/10.1080/0952813X.2016.1146348) | [PaperJETAI16.pdf](PaperJETAI16.pdf) |
+| **[ICAPS17]** | D. Le and E. Plaku. *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics.* International Conference on Automated Planning and Scheduling (ICAPS), pp. 513–521, 2017. Best Robotics Paper. [doi:10.1609/icaps.v27i1.13854](https://doi.org/10.1609/icaps.v27i1.13854) | [PaperICAPS17.pdf](PaperICAPS17.pdf) |
+| **[JAIR18]** | D. Le and E. Plaku. *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning.* Journal of Artificial Intelligence Research 63, pp. 361–390, 2018. [doi:10.1613/jair.1.11244](https://doi.org/10.1613/jair.1.11244) | [PaperJAIR18.pdf](PaperJAIR18.pdf) |
 
 ## Where each paper lives in the code
 
