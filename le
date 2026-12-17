@@ -8,6 +8,7 @@
   ./le view NAME | FILE.rrd                                show a saved run in the browser
   ./le again NAME [--until N] [field=value ...]            run a saved run again, exactly
   ./le bench BENCH.conf [--seeds N] [--planners A,B]       compare planners (out/bench/<name>/)
+  ./le media [DEMO ...] [--no-run]                         the demos' GIF, MP4 and picture (docs/media/<demo>/)
   ./le list | ./le describe NAME                           planners and components | the fields of one
   ./le new planner NAME                                    a new planner: algorithm, config, test, all wired
   ./le build [TARGETS] | ./le test [TARGETS]               Bazel build | tests (default //...)
@@ -377,6 +378,30 @@ def cmd_bench(argv) -> int:
     return rc
 
 
+def cmd_media(argv) -> int:
+    """Runs the demos, then makes their GIF, MP4 and picture (scripts/media/capture.py)."""
+    p = argparse.ArgumentParser(prog="le media", description="Run demos and make their GIF, MP4 and picture in "
+                                "docs/media/<demo>/, from the words in scripts/media/stories.toml.")
+    p.add_argument("demos", nargs="*", metavar="DEMO",
+                   help="a demo, configs/DEMO.conf (default: the demos in scripts/media/stories.toml)")
+    p.add_argument("--no-run", action="store_true", help="use the saved runs (out/runs/DEMO/) as they are")
+    a = p.parse_args(argv)
+    try:
+        import tomllib
+    except ImportError:
+        sys.exit("le media: needs Python 3.11 or newer on this computer")
+    stories = tomllib.loads((ROOT / "scripts" / "media" / "stories.toml").read_text())
+    default = stories.pop("default", {})
+    demos = a.demos or list(stories)
+    if not a.no_run:
+        for demo in demos:
+            flags = stories.get(demo, {}).get("run", default.get("run", []))
+            if cmd_run([f"configs/{demo}.conf", "--viz", "save", *flags]) not in (0, 2):  # 2: not solved
+                return 1
+    ensure_workspace()
+    return docker(["run", "--rm", "media", "python3", "scripts/media/capture.py", *demos])
+
+
 def find_bench(arg: str) -> str:
     path = Path(arg)
     if not path.is_file():
@@ -498,6 +523,7 @@ COMMANDS = {
     "view": cmd_view,
     "again": cmd_again,
     "bench": cmd_bench,
+    "media": cmd_media,
     "new": cmd_new,
     "list": lambda argv: le_demo("--list"),
     "describe": lambda argv: le_demo("--describe=" + argv[0]) if argv else sys.exit("usage: ./le describe NAME"),

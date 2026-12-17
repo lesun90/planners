@@ -149,6 +149,15 @@ This writes the algorithm (`le_planners/algo/foo.hpp`, a tree search to start fr
 
 Open `out/bench/<name>/report.html`: success over time, best cost over time (median, 95% band) and path lengths, for each scene. `summary.md`, `runs.csv` and `traces.csv` hold the numbers; the `m:` columns of `runs.csv` hold each planner's own metrics (expansions, cost, `Parked`). The schema is [`bench.proto`](le_planners/proto/bench.proto).
 
+### Record the demos
+
+```bash
+./le media park_parallel        # run the demo, then make its GIF, MP4 and picture
+./le media                      # every demo in scripts/media/stories.toml
+```
+
+The files go to `docs/media/<demo>/`. A GIF shows the search, the path found, the drive and the result, with the run's own numbers; [`stories.toml`](scripts/media/stories.toml) holds each demo's words. A script can drive the viewer the same way, through `window.viewer` in [`le_viewer.html`](scripts/le_viewer.html).
+
 ### Build and test
 
 ```bash

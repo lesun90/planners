@@ -45,6 +45,21 @@ services:
       target: runtime
     image: le_planners:runtime
 
+  # ./le media: the demos' GIFs, videos and pictures (docs/media/; scripts/media/).
+  # It shares the workspace's network, to reach the viewer at localhost:9090.
+  media:
+    build:
+      context: .
+      dockerfile: media.Dockerfile
+    image: le_planners:media
+    user: "${USER_UID:-1000}:${USER_GID:-1000}"
+    network_mode: "service:workspace"
+    environment:
+      HOME: /tmp
+    volumes:
+      - ..:/workspace
+    working_dir: /workspace
+
   # docker compose -f docker/compose.yaml run --rm bench --bench=benchmarks/smoke.conf
   bench:
     <<: *common
