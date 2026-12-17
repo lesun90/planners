@@ -1,31 +1,46 @@
-# le_planners
+# le_planners: motion planning with dynamics in C++
 
-Sampling-based motion planners with dynamics, for one robot, robot teams, and task-and-motion planning. C++20, Bazel, Docker.
+Sampling-based and search-based motion planners for robots with dynamics, in C++20 with Bazel and Docker: kinodynamic RRT and RRT*, Hybrid A* for car parking, multi-robot motion planning, and task and motion planning. Three of the planners implement the algorithms of four published papers. You can watch every run in the browser, one iteration at a time.
 
-## Run the algorithms of the papers
+<p align="center">
+  <img src="docs/media/mosaic.gif" width="960" alt="Six planners at work: eplanner guides a car with 3 trailers along a roadmap; 10 Bullet physics cars plan in one cooperative tree; a robot carries objects between rooms; Hybrid A* parks a car between two parked cars; RRT* shortens its path; a car follows waypoints inside tubes through a maze">
+</p>
 
-You need only Docker. The first command builds the Docker image, which takes some minutes one time.
+## Try it
 
-| Paper | Algorithm | Command |
-|---|---|---|
-| [IROS14](docs/papers/le2014.pdf): *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions* | [Tree search guided by a roadmap abstraction](docs/planners/eplanner.md) | `./le run configs/eplanner.conf --viz` |
-| [JETAI16](docs/papers/PaperJETAI16.pdf): *Interactive Search for Action and Motion Planning with Dynamics* | [Action and motion planning (INTERACT)](docs/planners/tamp.md) | `./le run configs/tamp.conf --viz` |
-| | Variants: SMAP, one fixed action plan | `./le run configs/tamp_smap.conf --viz`<br>`./le run configs/tamp_one.conf --viz` |
-| [ICAPS17](docs/papers/PaperICAPS17.pdf): *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics* | [Cooperative multi-robot planner](docs/planners/coop.md), Cooperative A* | `./le run configs/coop_icaps17.conf --viz` |
-| [JAIR18](docs/papers/PaperJAIR18.pdf): *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning* | Cooperative planner with SIPP | `./le run configs/coop_sipp.conf --viz` |
-| | Cooperative planner with Push and Swap | `./le run configs/coop_pas.conf --viz` |
-| | Cooperative planner, 10 Bullet physics cars | `./le run configs/coop_bullet.conf --viz` |
-| No paper ([project page](https://withduong.com/research/wp-follow-mp/)) | [Waypoint following inside tubes](docs/planners/follow.md), with a car | `./le run configs/follow.conf --viz` |
-| | Waypoint following with a car that pulls 3 trailers | `./le run configs/follow_snake.conf --viz` |
-| Karaman and Frazzoli, IJRR 2011 | [RRT*](docs/planners/rrt_star.md), anytime: the path gets shorter until the time limit | `./le run configs/rrt_star.conf --viz` |
-| Dolgov et al., 2008 | [Hybrid A*](docs/planners/hybrid_astar.md): a car parks in a space of a parking lot, nose in | `./le run configs/park.conf --viz` |
-| | Backed in; parallel, between two parked cars | `./le run configs/park_reverse.conf --viz`<br>`./le run configs/park_parallel.conf --viz` |
+You need only Docker.
 
-The command prints a link, such as `http://localhost:9090/tamp/`. Open it in a browser. Ctrl-C stops the planner; the page stays.
+```bash
+git clone https://github.com/lesun90/planners.git && cd planners
+./le run configs/coop_icaps17.conf --viz
+```
 
-The baselines of the papers are [`rrt`](docs/planners/rrt.md), [`centralized`](docs/planners/centralized.md), [`priority` and `priority_rrt`](docs/planners/priority.md), each with a config in `configs/`. Also: [coordinated expansion](docs/planners/coord.md), [unlabelled planning](docs/planners/gplanner.md) and [the multi-agent search alone](docs/planners/discrete.md). [docs/](docs/README.md) lists every planner's page. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
+The first command builds the Docker image, which takes some minutes one time. The command prints a link, such as `http://localhost:9090/coop_icaps17/`. Open it in a browser. Ctrl-C stops the planner; the page stays.
 
-## The viewer
+## Planners: RRT, RRT*, Hybrid A*, multi-robot, task and motion planning
+
+| | Planner | What it plans | Paper | Run it |
+|---|---|---|---|---|
+| <img src="docs/media/eplanner/eplanner.png" width="180" alt="eplanner: a roadmap covers the scene and a car with 3 trailers drives to the goal"> | [eplanner](docs/planners/eplanner.md) | One robot with dynamics: a motion tree guided by a roadmap abstraction | [IROS14](docs/papers/le2014.pdf) | `./le run configs/eplanner.conf --viz` |
+| <img src="docs/media/tamp/tamp.png" width="180" alt="INTERACT: the robot's path through six rooms as it moves four objects"> | [INTERACT](docs/planners/tamp.md) | Task and motion planning: a robot moves objects between rooms. Variants: SMAP, one fixed action plan | [JETAI16](docs/papers/PaperJETAI16.pdf) | `./le run configs/tamp.conf --viz`<br>`./le run configs/tamp_smap.conf --viz`<br>`./le run configs/tamp_one.conf --viz` |
+| <img src="docs/media/coop/coop.png" width="180" alt="The cooperative planner: three cars reach their goals along one joint tree"> | [cooperative planner](docs/planners/coop.md) | Multi-robot motion planning with dynamics: one tree for the team, along multi-agent routes (Cooperative A*, SIPP, Push and Swap); 10 Bullet physics cars | [ICAPS17](docs/papers/PaperICAPS17.pdf) (Best Robotics Paper), [JAIR18](docs/papers/PaperJAIR18.pdf) | `./le run configs/coop_icaps17.conf --viz`<br>`./le run configs/coop_sipp.conf --viz`<br>`./le run configs/coop_pas.conf --viz`<br>`./le run configs/coop_bullet.conf --viz` |
+| <img src="docs/media/coord/coord.png" width="180" alt="Coordinated expansion: robots take turns along their routes"> | [coordinated expansion](docs/planners/coord.md) | A team: robots take turns along multi-agent routes | [project page](https://withduong.com/research/multi-mp/) | `./le run configs/coord.conf --viz` |
+| <img src="docs/media/follow/follow.png" width="180" alt="Waypoint following: a car stays inside the tubes around 11 waypoints in a maze"> | [waypoint following](docs/planners/follow.md) | One robot inside tubes around waypoints: a car, or a car that pulls 3 trailers | [project page](https://withduong.com/research/wp-follow-mp/) | `./le run configs/follow.conf --viz`<br>`./le run configs/follow_snake.conf --viz` |
+| <img src="docs/media/park_parallel/park_parallel.png" width="180" alt="Hybrid A*: the expansions over a parking lot, and the path of a car that parks between two parked cars"> | [Hybrid A*](docs/planners/hybrid_astar.md) | A car parks in a space of a parking lot: nose in, backed in, parallel between two parked cars | Dolgov et al., 2008 | `./le run configs/park.conf --viz`<br>`./le run configs/park_reverse.conf --viz`<br>`./le run configs/park_parallel.conf --viz` |
+| <img src="docs/media/rrt_star/rrt_star.png" width="180" alt="RRT*: the rewired tree and the shortest path found"> | [RRT*](docs/planners/rrt_star.md) | One robot; anytime: the path gets shorter until the time limit | Karaman and Frazzoli, IJRR 2011 | `./le run configs/rrt_star.conf --viz` |
+| <img src="docs/media/rrt/rrt.png" width="180" alt="RRT: a tree of the car's motions reaches the goal"> | [RRT](docs/planners/rrt.md) | One robot with dynamics; the baseline of the papers | LaValle and Kuffner, IJRR 2001 | `./le run configs/rrt.conf --viz` |
+| <img src="docs/media/priority/priority.png" width="180" alt="Prioritised planning: one robot at a time"> | [prioritised](docs/planners/priority.md) | A team, one robot at a time; a baseline of the papers | [ICAPS17](docs/papers/PaperICAPS17.pdf), [JAIR18](docs/papers/PaperJAIR18.pdf) | `./le run configs/priority.conf --viz`<br>`./le run configs/priority_rrt.conf --viz` |
+| <img src="docs/media/centralized/centralized.png" width="180" alt="Centralized: an RRT in the joint state of the team"> | [centralized](docs/planners/centralized.md) | A team as one robot: an RRT in the joint state; a baseline of the papers | [ICAPS17](docs/papers/PaperICAPS17.pdf), [JAIR18](docs/papers/PaperJAIR18.pdf) | `./le run configs/centralized.conf --viz` |
+| <img src="docs/media/gplanner/gplanner.png" width="180" alt="gplanner: any robot may take any goal"> | [gplanner](docs/planners/gplanner.md) | Unlabelled planning: a team, any robot may take any goal (experimental) | | `./le run configs/gplanner.conf --viz` |
+| <img src="docs/media/discrete/discrete.png" width="180" alt="discrete: multi-agent routes on the roadmap"> | [discrete](docs/planners/discrete.md) | Multi-agent routes on the roadmap alone, no motions | | `./le run configs/discrete.conf --viz` |
+
+Each planner's page has its GIF, how it works with links into the code, its paper mapped to the functions that implement it, its configuration and its limits. [docs/](docs/README.md) lists them all. [docs/papers/](docs/papers/README.md) shows where each paper is in the code.
+
+## How the code is built
+
+The algorithms in [`le_planners/algo/`](le_planners/algo/) are C++20 templates over a robot concept, with no dependency but the standard library and glog ([`examples/algo_standalone.cpp`](examples/algo_standalone.cpp)). Every planner implements one interface, `Planner::Solve` ([`planning/planner.hpp`](le_planners/planning/planner.hpp)). The same seed gives the same run, and each run prints a fingerprint of its result. [docs/architecture.md](docs/architecture.md) shows the layers, drawn from `bazel query` by a script that also checks the rules between them.
+
+## The viewer: watch a planner iteration by iteration
 
 The viewer steps through a run one iteration at a time.
 
@@ -65,7 +80,7 @@ A link can open a run at a place: `?solution=end` (the robots at their goals), `
 - The terminal shows the result only. `--verbose` adds the `LOG(INFO)` messages.
 - The exit code is 0 if the planner solves, 2 if not, 1 on an error.
 
-### Saved runs
+### Saved runs: the same run again
 
 Each run is saved in `out/runs/<name>/`: config, seed, result, command and trace.
 
@@ -76,7 +91,7 @@ Each run is saved in `out/runs/<name>/`: config, seed, result, command and trace
 ./le again rrt goal_bias=0.2    # the run again with a change
 ```
 
-`./le again` ignores the time limit, so the run is the same on every computer.
+`./le again` ignores the time limit, so the run is the same on every computer. [`scripts/check_reproducible.sh`](scripts/check_reproducible.sh) runs a demo twice and compares the fingerprints.
 
 ### Debug a planner
 
@@ -125,8 +140,6 @@ coop {
 
 ### Add a planner
 
-How the code is laid out, and the rules each layer follows: [docs/architecture.md](docs/architecture.md).
-
 ```bash
 ./le new planner foo
 ./le test //tests/algo:foo_test
@@ -139,9 +152,9 @@ This writes the algorithm (`le_planners/algo/foo.hpp`, a tree search to start fr
 - A connector ([`algo/connector.hpp`](le_planners/algo/connector.hpp)) joins two configurations exactly, for optimal planners: straight lines, Dubins or Reeds-Shepp paths.
 - For a search over a grid of states, like Hybrid A*: [`algo/best_first.hpp`](le_planners/algo/best_first.hpp) runs A* one expansion at a time and keeps a pose in each node; [`algo/occupancy_grid.hpp`](le_planners/algo/occupancy_grid.hpp) gives a grid and its cost to go, for a heuristic. Start from [`hybrid_astar.hpp`](le_planners/algo/hybrid_astar.hpp); the template is a tree search.
 - [`straight_line_planner.cpp`](le_planners/planners/example/straight_line_planner.cpp) shows how to write a planner by hand.
-- The algorithms in `le_planners/algo/` need only the standard library and glog: see [`examples/algo_standalone.cpp`](examples/algo_standalone.cpp).
+- [docs/architecture.md](docs/architecture.md) shows where each part goes, and the rules between the layers.
 
-### Compare planners
+### Compare planners: benchmarks
 
 ```bash
 ./le bench benchmarks/rrt_star.conf
@@ -156,6 +169,7 @@ Open `out/bench/<name>/report.html`: success over time, best cost over time (med
 ```bash
 ./le media park_parallel        # run the demo, then make its GIF, MP4 and picture
 ./le media                      # every demo in scripts/media/stories.toml
+python3 scripts/media/mosaic.py # the mosaic above, and the repository's social preview
 ```
 
 The files go to `docs/media/<demo>/`. A GIF shows the search, the path found, the drive and the result, with the run's own numbers; [`stories.toml`](scripts/media/stories.toml) holds each demo's words. A script can drive the viewer the same way, through `window.viewer` in [`le_viewer.html`](scripts/le_viewer.html).
@@ -170,4 +184,13 @@ The files go to `docs/media/<demo>/`. A GIF shows the search, the path found, th
 ./le setup          # rebuild the image, after a change to docker/Dockerfile
 ```
 
-The same seed gives the same run. Build options: `--//:with_rerun=false`, `--//:with_bullet=false`, `--//:with_fast_downward=false`, or `--config=minimal` for all three.
+Build options: `--//:with_rerun=false`, `--//:with_bullet=false`, `--//:with_fast_downward=false`, or `--config=minimal` for all three.
+
+## Papers
+
+- D. Le and E. Plaku. *Guiding Sampling-Based Tree Search for Motion Planning with Dynamics via Probabilistic Roadmap Abstractions.* IEEE/RSJ International Conference on Intelligent Robots and Systems (IROS), 2014. [PDF](docs/papers/le2014.pdf), [doi:10.1109/IROS.2014.6942563](https://doi.org/10.1109/IROS.2014.6942563)
+- E. Plaku and D. Le. *Interactive Search for Action and Motion Planning with Dynamics.* Journal of Experimental & Theoretical Artificial Intelligence 28(5), pp. 849–869, 2016. [PDF](docs/papers/PaperJETAI16.pdf), [doi:10.1080/0952813X.2016.1146348](https://doi.org/10.1080/0952813X.2016.1146348)
+- D. Le and E. Plaku. *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics.* International Conference on Automated Planning and Scheduling (ICAPS), pp. 513–521, 2017. Best Robotics Paper. [PDF](docs/papers/PaperICAPS17.pdf), [doi:10.1609/icaps.v27i1.13854](https://doi.org/10.1609/icaps.v27i1.13854)
+- D. Le and E. Plaku. *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning.* Journal of Artificial Intelligence Research 63, pp. 361–390, 2018. [PDF](docs/papers/PaperJAIR18.pdf), [doi:10.1613/jair.1.11244](https://doi.org/10.1613/jair.1.11244)
+
+[`CITATION.cff`](CITATION.cff) has these, and how to cite le_planners itself.
