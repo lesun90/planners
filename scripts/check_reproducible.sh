@@ -9,8 +9,11 @@ name="${1:?usage: check_reproducible.sh <config name> [max_iterations] [le_demo 
 iters="${2:-2000}"
 shift $(( $# >= 2 ? 2 : 1 ))
 
+# le_demo of this checkout, built and run in the workspace container (./le).
+./le build //apps/le_demo >/dev/null 2>&1 || { echo "error: the build failed (./le build //apps/le_demo)" >&2; exit 1; }
 run() {
-  scripts/docker_demo.sh "${name}" --viz=none --deterministic --max_iterations="${iters}" "$@" 2>/dev/null \
+  ./le shell -c 'exec bazel-bin/apps/le_demo/le_demo "$@"' le_demo --config="configs/${name}.conf" \
+    --viz=none --deterministic --max_iterations="${iters}" "$@" 2>/dev/null \
     | awk '/^fingerprint:/ { print $2 }'
 }
 
