@@ -5,9 +5,10 @@ title: "le_planners: motion planning with dynamics in C++"
 abstract: >-
   Motion planners for robots with dynamics, in C++20: one robot, robot teams,
   task-and-motion planning, and car parking. The abstraction-guided planner
-  (IROS 2014), INTERACT (JETAI 2016) and the cooperative multi-robot planner
-  (ICAPS 2017, JAIR 2018) implement the papers listed below; RRT, RRT*,
-  Hybrid A* and the multi-robot baselines run on the same interface.
+  (IROS 2014), INTERACT (JETAI 2016), the cooperative multi-robot planner
+  (ICAPS 2017, JAIR 2018), and coordinated expansion with its waypoint follower
+  (RA-L 2019) implement the papers listed below; RRT, RRT*, Hybrid A* and the
+  multi-robot baselines run on the same interface.
 authors:
   - given-names: Duong
     family-names: Le
@@ -81,3 +82,17 @@ references:
     end: 390
     year: 2018
     doi: "10.1613/jair.1.11244"
+  - type: article
+    title: "Multi-Robot Motion Planning with Dynamics via Coordinated Sampling-Based Expansion Guided by Multi-Agent Search"
+    authors:
+      - given-names: Duong
+        family-names: Le
+      - given-names: Erion
+        family-names: Plaku
+    journal: "IEEE Robotics and Automation Letters"
+    volume: 4
+    issue: 2
+    start: 1868
+    end: 1875
+    year: 2019
+    doi: "10.1109/LRA.2019.2898087"

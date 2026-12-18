@@ -39,9 +39,11 @@ A vertex that has passed the last waypoint solves the query. The robot goes thro
 
 The tubes in the viewer come from the scene loader ([`io/loaders.cpp`](../../le_planners/io/loaders.cpp), `PaintTubes`): it outlines the union of the same discs and segments that `IsInside` tests.
 
-## References
+## Paper
 
-Not in the papers; project page: <https://withduong.com/research/wp-follow-mp/>. The grouping, weights and penalty follow the guided tree of [eplanner](eplanner.md), with waypoints in place of roadmap regions. The [coordinated planner](coord.md) runs the same idea per robot, against other robots' reservations (`FollowReserved`).
+D. Le and E. Plaku. *Multi-Robot Motion Planning with Dynamics via Coordinated Sampling-Based Expansion Guided by Multi-Agent Search.* IEEE Robotics and Automation Letters 4(2), pp. 1868–1875, 2019. [doi:10.1109/LRA.2019.2898087](https://doi.org/10.1109/LRA.2019.2898087). The paper follows a route with each robot of a team; this planner follows one with a single robot. Project page: <https://withduong.com/research/wp-follow-mp/>.
+
+The grouping, weights and penalty follow the guided tree of [eplanner](eplanner.md), with waypoints in place of roadmap regions. The [coordinated planner](coord.md) runs the same idea per robot, against other robots' reservations (`FollowReserved`).
 
 ## Configuration
 
