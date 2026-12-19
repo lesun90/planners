@@ -78,8 +78,8 @@ ok    Boost Graph comes in through one target (//third_party/pas:pas)
 
 | Package | What it holds | Its rule |
 |---|---|---|
-| [`algo`](../le_planners/algo/) | The algorithms, header-only: trees, RRT, RRT*, Hybrid A*, Reeds-Shepp, graph search, nearest neighbours, the multi-robot planners, WHCA* and SIPP | The standard library and glog only. A robot is any type that meets the `Vehicle` concept. |
-| [`geometry`](../le_planners/geometry/), [`scene`](../le_planners/scene/) | Polygons, triangulation ([Triangle](../third_party/triangle/)), grids; the scene: obstacles, starts, goals, parking lots | Geometry and data, no planning. |
+| [`algo`](../le_planners/algo/) | The algorithms, header-only: trees, RRT, RRT*, HSL-RRT*, Hybrid A*, Reeds-Shepp, road coordinates, graph search, nearest neighbours, the multi-robot planners, WHCA* and SIPP | The standard library and glog only. A robot is any type that meets the `Vehicle` concept. |
+| [`geometry`](../le_planners/geometry/), [`scene`](../le_planners/scene/) | Polygons, triangulation ([Triangle](../third_party/triangle/)), grids; the scene: obstacles, starts, goals, parking lots, roads | Geometry and data, no planning. |
 | [`core`](../le_planners/core/), [`proto`](../le_planners/proto/) | The registry of components, and every config message: `RunConfig`, one message per planner, robot, abstraction and search | A config is data. `./le describe` reads its fields from the messages. |
 | [`robots`](../le_planners/robots/) | The car, the car with trailers, the disc, the Bullet raycast car: `le_planners::Vehicle` | Each one satisfies `algo::Vehicle`. Bullet only enters through `bullet_car`. |
 | [`abstraction`](../le_planners/abstraction/) | The roadmaps that guide the trees: a PRM seeded per triangle, the triangulation | A roadmap is an interface; planners pick one by config. |

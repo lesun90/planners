@@ -4,11 +4,12 @@ type: software
 title: "le_planners: motion planning with dynamics in C++"
 abstract: >-
   Motion planners for robots with dynamics, in C++20: one robot, robot teams,
-  task-and-motion planning, and car parking. The abstraction-guided planner
+  task-and-motion planning, on-road driving, and car parking. The abstraction-guided planner
   (IROS 2014), INTERACT (JETAI 2016), the cooperative multi-robot planner
-  (ICAPS 2017, JAIR 2018), and coordinated expansion with its waypoint follower
-  (RA-L 2019) implement the papers listed below; RRT, RRT*, Hybrid A* and the
-  multi-robot baselines run on the same interface.
+  (ICAPS 2017, JAIR 2018), coordinated expansion with its waypoint follower
+  (RA-L 2019), and the on-road path planner HSL-RRT* (IECON 2019) implement the
+  papers listed below; RRT, RRT*, Hybrid A* and the multi-robot baselines run on
+  the same interface.
 authors:
   - given-names: Duong
     family-names: Le
@@ -22,7 +23,9 @@ keywords:
   - task and motion planning
   - RRT
   - RRT*
+  - HSL-RRT*
   - Hybrid A*
+  - autonomous driving
   - robotics
   - C++
 references:
@@ -96,3 +99,23 @@ references:
     end: 1875
     year: 2019
     doi: "10.1109/LRA.2019.2898087"
+  - type: conference-paper
+    title: "Historical Improvement Optimal Motion Planning with Model Predictive Trajectory Optimization for On-road Autonomous Vehicle"
+    authors:
+      - given-names: Duong
+        family-names: Le
+      - given-names: Zhichao
+        family-names: Liu
+      - given-names: Jingfu
+        family-names: Jin
+      - given-names: Kai
+        family-names: Zhang
+      - given-names: Bin
+        family-names: Zhang
+    collection-title: "IECON 2019 - 45th Annual Conference of the IEEE Industrial Electronics Society"
+    conference:
+      name: "Annual Conference of the IEEE Industrial Electronics Society (IECON)"
+    start: 5223
+    end: 5230
+    year: 2019
+    doi: "10.1109/IECON.2019.8927189"

@@ -1,6 +1,6 @@
 # le_planners: motion planning with dynamics in C++
 
-Sampling-based and search-based motion planners for robots with dynamics, in C++20 with Bazel and Docker: kinodynamic RRT and RRT*, Hybrid A* for car parking, multi-robot motion planning, and task and motion planning. Five of the planners implement the algorithms of five published papers. You can watch every run in the browser, one iteration at a time.
+Sampling-based and search-based motion planners for robots with dynamics, in C++20 with Bazel and Docker: kinodynamic RRT and RRT*, HSL-RRT* for on-road driving, Hybrid A* for car parking, multi-robot motion planning, and task and motion planning. Six of the planners implement the algorithms of six published papers. You can watch every run in the browser, one iteration at a time.
 
 <p align="center">
   <img src="docs/media/mosaic.gif" width="960" alt="Six planners at work: eplanner guides a car with 3 trailers along a roadmap; 10 Bullet physics cars plan in one cooperative tree; a robot carries objects between rooms; Hybrid A* parks a car between two parked cars; RRT* shortens its path; a car follows waypoints inside tubes through a maze">
@@ -26,6 +26,7 @@ The first command builds the Docker image, which takes some minutes one time. Th
 | <img src="docs/media/coop/coop.png" width="180" alt="The cooperative planner: three cars reach their goals along one joint tree"> | [cooperative planner](docs/planners/coop.md) | Multi-robot motion planning with dynamics: one tree for the team, along multi-agent routes (Cooperative A*, SIPP, Push and Swap); 10 Bullet physics cars | [ICAPS17](docs/papers/PaperICAPS17.pdf) (Best Robotics Paper), [JAIR18](docs/papers/PaperJAIR18.pdf) | `./le run configs/coop_icaps17.conf --viz`<br>`./le run configs/coop_sipp.conf --viz`<br>`./le run configs/coop_pas.conf --viz`<br>`./le run configs/coop_bullet.conf --viz` |
 | <img src="docs/media/coord/coord.png" width="180" alt="Coordinated expansion: robots take turns along their routes"> | [coordinated expansion](docs/planners/coord.md) | A team: robots take turns along multi-agent routes | [RA-L19](https://doi.org/10.1109/LRA.2019.2898087) | `./le run configs/coord.conf --viz` |
 | <img src="docs/media/follow/follow.png" width="180" alt="Waypoint following: a car stays inside the tubes around 11 waypoints in a maze"> | [waypoint following](docs/planners/follow.md) | One robot inside tubes around waypoints: a car, or a car that pulls 3 trailers | [RA-L19](https://doi.org/10.1109/LRA.2019.2898087) | `./le run configs/follow.conf --viz`<br>`./le run configs/follow_snake.conf --viz` |
+| <img src="docs/media/hsl_pull_over/hsl_pull_over.png" width="180" alt="HSL-RRT*: the path of a car that passes a stopped car and pulls over into a gap on the shoulder"> | [HSL-RRT*](docs/planners/hsl_rrt_star.md) | On-road: a car drives between obstacles, changes lanes, pulls over and pulls out; each planning cycle starts from the last solution | [IECON19](docs/papers/le2019.pdf) | `./le run configs/hsl_pull_over.conf --viz`<br>`./le run configs/hsl_pull_out.conf --viz`<br>`./le run configs/hsl_lane_change.conf --viz`<br>`./le run configs/hsl_rrt_star.conf --viz` |
 | <img src="docs/media/park_parallel/park_parallel.png" width="180" alt="Hybrid A*: the expansions over a parking lot, and the path of a car that parks between two parked cars"> | [Hybrid A*](docs/planners/hybrid_astar.md) | A car parks in a space of a parking lot: nose in, backed in, parallel between two parked cars | Dolgov et al., 2008 | `./le run configs/park.conf --viz`<br>`./le run configs/park_reverse.conf --viz`<br>`./le run configs/park_parallel.conf --viz` |
 | <img src="docs/media/rrt_star/rrt_star.png" width="180" alt="RRT*: the rewired tree and the shortest path found"> | [RRT*](docs/planners/rrt_star.md) | One robot; anytime: the path gets shorter until the time limit | Karaman and Frazzoli, IJRR 2011 | `./le run configs/rrt_star.conf --viz` |
 | <img src="docs/media/rrt/rrt.png" width="180" alt="RRT: a tree of the car's motions reaches the goal"> | [RRT](docs/planners/rrt.md) | One robot with dynamics; the baseline of the papers | LaValle and Kuffner, IJRR 2001 | `./le run configs/rrt.conf --viz` |
@@ -119,6 +120,8 @@ A parking lot is a text file: rows of spaces, which spaces are free, and the obs
 scene { parking { lot_file: "data/parking/lot.textproto" space: "B6" maneuver: REVERSE_IN } }
 ```
 
+A road is a text file too: its curvature, its lanes, and the cars and obstacles on it. See [`data/road/`](data/road/) and [`road.proto`](le_planners/proto/road.proto).
+
 The car must end inside the space's lines, near its centre and heading. Every solved run reports `Parked`, `BackwardLength` and `DirectionSwitches`.
 
 ### Write a config
@@ -159,6 +162,7 @@ This writes the algorithm (`le_planners/algo/foo.hpp`, a tree search to start fr
 ```bash
 ./le bench benchmarks/rrt_star.conf
 ./le bench benchmarks/hybrid_astar.conf        # parking: Hybrid A* against RRT and RRT*
+./le bench benchmarks/hsl_rrt_star.conf        # on-road: HSL-RRT* with and without its history
 ./le bench benchmarks/smoke.conf --planners rrt,eplanner --seeds 5
 ```
 
@@ -193,5 +197,6 @@ Build options: `--//:with_rerun=false`, `--//:with_bullet=false`, `--//:with_fas
 - D. Le and E. Plaku. *Cooperative Multi-Robot Sampling-Based Motion Planning with Dynamics.* International Conference on Automated Planning and Scheduling (ICAPS), pp. 513–521, 2017. Best Robotics Paper. [PDF](docs/papers/PaperICAPS17.pdf), [doi:10.1609/icaps.v27i1.13854](https://doi.org/10.1609/icaps.v27i1.13854)
 - D. Le and E. Plaku. *Cooperative, Dynamics-Based, and Abstraction-Guided Multi-robot Motion Planning.* Journal of Artificial Intelligence Research 63, pp. 361–390, 2018. [PDF](docs/papers/PaperJAIR18.pdf), [doi:10.1613/jair.1.11244](https://doi.org/10.1613/jair.1.11244)
 - D. Le and E. Plaku. *Multi-Robot Motion Planning with Dynamics via Coordinated Sampling-Based Expansion Guided by Multi-Agent Search.* IEEE Robotics and Automation Letters 4(2), pp. 1868–1875, 2019. [doi:10.1109/LRA.2019.2898087](https://doi.org/10.1109/LRA.2019.2898087)
+- D. Le, Z. Liu, J. Jin, K. Zhang and B. Zhang. *Historical Improvement Optimal Motion Planning with Model Predictive Trajectory Optimization for On-road Autonomous Vehicle.* Annual Conference of the IEEE Industrial Electronics Society (IECON), pp. 5223–5230, 2019. [PDF](docs/papers/le2019.pdf), [doi:10.1109/IECON.2019.8927189](https://doi.org/10.1109/IECON.2019.8927189)
 
 [`CITATION.cff`](CITATION.cff) has these, and how to cite le_planners itself.

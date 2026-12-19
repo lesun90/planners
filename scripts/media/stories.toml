@@ -230,3 +230,44 @@ drive = "The robots move along their roadmap paths"
 drive_value = "{length:.0f} m in all"
 result = "{NrRobots:.0f} robots at their goals · {length:.0f} m in all"
 result_value = "planned in {seconds:.2f} s"
+
+[hsl_rrt_star]
+hide = ["removed"]
+search = "HSL-RRT* plans, drives 5 m, and plans again from its last solution"
+search_value = "{iteration:,} iterations"
+found = "The path past every obstacle"
+found_value = "{Cycles:.0f} planning cycles"
+drive = "The car follows the path"
+result = "At the end of the road · {length:.0f} m"
+result_value = "{Cycles:.0f} planning cycles"
+
+[hsl_lane_change]
+hide = ["removed"]
+search = "Two stopped cars block the lane: HSL-RRT* looks for a way round"
+search_value = "{iteration:,} iterations"
+found = "A short lane change"
+found_value = "{Cycles:.0f} planning cycles"
+drive = "The car follows the path"
+result = "In the left lane · {length:.0f} m"
+result_value = "{Cycles:.0f} planning cycles"
+
+[hsl_pull_over]
+hide = ["removed"]
+zoom = 14
+search = "HSL-RRT* plans, drives 5 m, and plans again from its last solution"
+search_value = "{iteration:,} iterations"
+found = "Past a stopped car, then into a gap on the shoulder"
+found_value = "{Cycles:.0f} planning cycles"
+drive = "The car follows the path"
+result = "Stopped in the gap · {length:.0f} m"
+result_value = "{Cycles:.0f} planning cycles"
+
+[hsl_pull_out]
+hide = ["removed"]
+search = "From the shoulder: HSL-RRT* looks for a way back into the lane"
+search_value = "{iteration:,} iterations"
+found = "Out of the gap, round a stopped car, back to the middle lane"
+found_value = "{Cycles:.0f} planning cycles"
+drive = "The car follows the path"
+result = "In the middle lane · {length:.0f} m"
+result_value = "{Cycles:.0f} planning cycles"
