@@ -3,7 +3,7 @@
 Sampling-based and search-based motion planners for robots with dynamics, in C++20 with Bazel and Docker: kinodynamic RRT and RRT*, HSL-RRT* for on-road driving, Hybrid A* for car parking, multi-robot motion planning, and task and motion planning. Six of the planners implement the algorithms of six published papers. You can watch every run in the browser, one iteration at a time.
 
 <p align="center">
-  <img src="docs/media/mosaic.gif" width="960" alt="Six planners at work: eplanner guides a car with 3 trailers along a roadmap; 10 Bullet physics cars plan in one cooperative tree; a robot carries objects between rooms; Hybrid A* parks a car between two parked cars; RRT* shortens its path; a car follows waypoints inside tubes through a maze">
+  <img src="docs/media/mosaic.gif" width="960" alt="Six planners at work: eplanner guides a car with 3 trailers along a roadmap; 10 Bullet physics cars plan in one cooperative tree; a robot carries objects between rooms; Hybrid A* parks a car between two parked cars; HSL-RRT* pulls a car over into a gap between parked cars; a car follows waypoints inside tubes through a maze">
 </p>
 
 ## Try it
@@ -71,6 +71,7 @@ A link can open a run at a place: `?solution=end` (the robots at their goals), `
 ./le run configs/rrt_star.conf --viz --pause-at 100        # pause after iteration 100
 ./le run configs/hybrid_astar.conf --viz                   # Hybrid A*: a car parks in a lot (also park*.conf)
 ./le run configs/park_reverse.conf --viz hybrid_astar.reverse=false   # forward only: it cannot back in
+./le run configs/hsl_rrt_star.conf --viz hsl_rrt_star.use_history=false   # each cycle plans from nothing
 ./le list                                                  # planners, robots, abstractions, searches
 ./le describe coop                                         # the fields of a planner or a component
 ./le run --help                                            # all options
@@ -120,9 +121,9 @@ A parking lot is a text file: rows of spaces, which spaces are free, and the obs
 scene { parking { lot_file: "data/parking/lot.textproto" space: "B6" maneuver: REVERSE_IN } }
 ```
 
-A road is a text file too: its curvature, its lanes, and the cars and obstacles on it. See [`data/road/`](data/road/) and [`road.proto`](le_planners/proto/road.proto).
-
 The car must end inside the space's lines, near its centre and heading. Every solved run reports `Parked`, `BackwardLength` and `DirectionSwitches`.
+
+A road is a text file too: its curvature, its lanes, and the cars and obstacles on it. See [`data/road/`](data/road/) and [`road.proto`](le_planners/proto/road.proto).
 
 ### Write a config
 

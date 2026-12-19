@@ -23,7 +23,7 @@ TILES = [
     ("coop_bullet", "10 cars, one cooperative tree"),
     ("tamp", "task and motion planning"),
     ("park_parallel", "Hybrid A*: parallel parking"),
-    ("rrt_star", "RRT*: the path gets shorter"),
+    ("hsl_pull_over", "HSL-RRT*: pull over"),
     ("follow", "waypoints inside tubes"),
 ]
 COLS = 3
