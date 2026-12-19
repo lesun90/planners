@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace le_planners::algo
@@ -53,6 +54,21 @@ namespace le_planners::algo
             EXPECT_GE(y, 3);
             EXPECT_LE(y, 5);
         }
+    }
+
+    TEST(Random, NormalHasItsMeanAndSpread)
+    {
+        Rng          g(11);
+        const int    n = 20000;
+        double       sum = 0, squares = 0;
+        for(int i = 0; i < n; ++i)
+        {
+            const double x = Normal(g, 2.0, 1.5);
+            sum += x;
+            squares += (x - 2.0) * (x - 2.0);
+        }
+        EXPECT_NEAR(sum / n, 2.0, 0.05);
+        EXPECT_NEAR(std::sqrt(squares / n), 1.5, 0.05);
     }
 
     TEST(Random, SampleInsideShapes)

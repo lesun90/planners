@@ -56,6 +56,14 @@ namespace le_planners::algo
         return lo + (hi - lo) * UniformReal(g);
     }
 
+    /// Normal double (Box-Muller, one value per two draws).
+    template <std::uniform_random_bit_generator G>
+    [[nodiscard]] double Normal(G& g, const double mean, const double stddev)
+    {
+        const double r = std::sqrt(-2.0 * std::log(1.0 - UniformReal(g)));  // 1 - U is in (0, 1]
+        return mean + stddev * r * std::cos(2.0 * std::numbers::pi * UniformReal(g));
+    }
+
     /// Uniform integer in [lo, hi] (inclusive): lo + floor(U * (hi - lo + 1)).
     /// Arguments are reordered if lo > hi.
     template <std::uniform_random_bit_generator G>

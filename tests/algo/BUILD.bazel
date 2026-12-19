@@ -48,6 +48,7 @@ cc_library(
     "disjoint_set_test",
     "follow_reserved_test",
     "follow_tube_test",
+    "frenet_test",
     "gnat_test",
     "graph_search_test",
     "hungarian_test",
@@ -68,4 +69,5 @@ cc_library(
     "sipp_test",
     "unlabeled_planner_test",
     "hybrid_astar_test",
+    "hsl_rrt_star_test",
 ]]
