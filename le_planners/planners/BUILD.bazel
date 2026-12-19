@@ -40,6 +40,7 @@ cc_library(
     "gplanner",
     "discrete_planner",
     "hybrid_astar_planner",
+    "hsl_rrt_star_planner",
 ]]
 
 # TAMP needs fast-downward at runtime: --//:with_fast_downward
@@ -60,6 +61,7 @@ cc_library(
     name = "planners",
     visibility = ["//visibility:public"],
     deps = [
+        ":hsl_rrt_star_planner",
         ":hybrid_astar_planner",
         ":centralized_planner",
         ":coop_planner",

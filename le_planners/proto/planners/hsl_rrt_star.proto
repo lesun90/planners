@@ -1,0 +1,38 @@
+// Config of the "hsl_rrt_star" planner (le_planners/planners/hsl_rrt_star_planner.cpp):
+// HSL-RRT* for a car on a road (le_planners/algo/hsl_rrt_star.hpp).
+// Set a field in a config or on the command line:
+//   ./le run configs/hsl_rrt_star.conf hsl_rrt_star.use_history=false
+// Unset fields keep the defaults in the comments.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/robots.proto";
+
+message HslRrtStarConfig {
+  RobotConfig robot = 1;                    // its footprint
+  // The planning cycles, in metres along the road.
+  optional double range = 10;               // 50: a cycle plans this far ahead
+  optional double goal_distance = 11;       // 40: a solution must get this far
+  optional double drive = 12;               // 5: driven between two cycles
+  optional double view = 13;                // 35: obstacles are seen this far ahead of the car
+  optional int32 cycle_iterations = 14;     // 200: samples in a cycle
+  optional double cycle_seconds = 15;       // 0: no time limit; the paper: 0.03 (then a run depends on the machine)
+  optional int32 max_stalls = 16;           // 20: give up after this many cycles in a row without a solution
+  optional bool use_history = 17;           // true: start a cycle from the last solution's nodes
+  // The tree.
+  optional double neighbor_radius = 20;     // range / 2
+  optional double lateral_variance = 21;    // half the lane width: variance of a sample's l about the lane's centre, m^2
+  optional double goal_bias = 22;           // 0.05: share of samples at the end of the range, or at the stop
+  optional double min_edge = 23;            // 3: shortest edge to or from a sample, along the road
+  // A valid curve.
+  optional double turning_radius = 30;      // 5
+  optional double margin = 31;              // 0.2: distance to keep from every obstacle
+  optional double check_step = 32;          // 0.5: along the road, between checks
+  // The cost of a curve, integrated along it.
+  optional double length_weight = 40;       // 1
+  optional double smooth_weight = 41;       // 100: x l''(s)^2
+  optional double obstacle_weight = 42;     // 5: x (1 - clearance / safe_distance)^2, closer than safe_distance
+  optional double lane_weight = 43;         // 0.1: x (distance from the lane's centre)^2
+  optional double safe_distance = 44;       // 1.5
+}
