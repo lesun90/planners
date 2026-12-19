@@ -1,0 +1,31 @@
+# proto-file: le_planners/proto/road.proto
+# proto-message: le_planners.config.RoadLayout
+#
+# An S-shaped road of three lanes with obstacles on both sides and in the
+# middle, like Figure 4 of the HSL-RRT* paper, but curved: the car must weave.
+
+start { x: 0 y: 0 theta_deg: 0 }
+segments { length: 12 }
+segments { length: 14 end_curvature: 0.03 }
+segments { length: 30 end_curvature: 0.03 }
+segments { length: 24 end_curvature: -0.03 }
+segments { length: 34 end_curvature: -0.03 }
+segments { length: 14 end_curvature: 0 }
+segments { length: 8 }
+
+lanes { name: "right" width: 3.5 }
+lanes { name: "middle" width: 3.5 }
+lanes { name: "left" width: 3.5 }
+reference_lane: "middle"
+
+objects { lane: "left" s: 24 offset: -1.2 kind: "wall" length: 5 width: 3 }
+objects { lane: "right" s: 43 offset: 1.4 kind: "wall" length: 5 width: 3 }
+objects { lane: "left" s: 45 offset: 0.6 }
+objects { lane: "left" s: 64 offset: -1.6 kind: "wall" length: 5 width: 3 }
+objects { lane: "right" s: 66 offset: -0.6 }
+objects { lane: "middle" s: 85 offset: -0.8 turn_deg: 8 }
+objects { lane: "right" s: 88 offset: 0 kind: "wall" length: 5 width: 3 }
+objects { lane: "left" s: 105 offset: -1.4 kind: "wall" length: 5 width: 3 }
+objects { lane: "right" s: 121 offset: 0.4 kind: "cone" radius: 0.3 }
+objects { lane: "right" s: 123 offset: 0.8 kind: "cone" radius: 0.3 }
+objects { lane: "right" s: 125 offset: 1.2 kind: "cone" radius: 0.3 }

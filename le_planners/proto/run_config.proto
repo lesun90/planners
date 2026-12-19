@@ -12,6 +12,7 @@ package le_planners.config;
 
 import "le_planners/proto/common.proto";
 import "le_planners/proto/parking.proto";
+import "le_planners/proto/road.proto";
 import "le_planners/proto/planners/centralized.proto";
 import "le_planners/proto/planners/coop.proto";
 import "le_planners/proto/planners/coord.proto";
@@ -62,6 +63,7 @@ message SceneSource {
     FollowScene follow = 2;
     TampScene tamp = 3;
     ParkingScene parking = 4;         // a parking lot (le_planners/proto/parking.proto)
+    RoadScene road = 5;               // a road with lanes (le_planners/proto/road.proto)
   }
 }
 

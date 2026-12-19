@@ -1,0 +1,26 @@
+# proto-file: le_planners/proto/road.proto
+# proto-message: le_planners.config.RoadLayout
+#
+# Two lanes and a right shoulder, as in Figure 7 of the HSL-RRT* paper: the
+# car starts in a gap between parked cars (s = 8 to 24), and a car stands in
+# the middle lane further on. In the paper three cars drive in the lanes; here
+# every car stands still.
+
+start { x: 0 y: 0 theta_deg: -14 }
+segments { length: 10 }
+segments { length: 15 end_curvature: 0.008 }
+segments { length: 53 end_curvature: 0.008 }
+
+lanes { name: "shoulder" width: 3 }
+lanes { name: "middle" width: 3.5 }
+lanes { name: "left" width: 3.5 }
+reference_lane: "middle"
+
+objects { lane: "shoulder" s: 6 }
+objects { lane: "shoulder" s: 26 }
+objects { lane: "shoulder" s: 32 }
+objects { lane: "shoulder" s: 38 }
+objects { lane: "shoulder" s: 50 }
+objects { lane: "shoulder" s: 56 }
+
+objects { lane: "middle" s: 46 }

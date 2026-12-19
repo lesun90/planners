@@ -1,0 +1,17 @@
+# proto-file: le_planners/proto/road.proto
+# proto-message: le_planners.config.RoadLayout
+#
+# A road of two lanes, the right one blocked by two stopped cars close ahead
+# of the start, as in Figure 5 of the HSL-RRT* paper.
+
+start { x: 0 y: 0 theta_deg: -12 }
+segments { length: 10 }
+segments { length: 20 end_curvature: 0.012 }
+segments { length: 40 end_curvature: 0.012 }
+
+lanes { name: "right" width: 3.5 }
+lanes { name: "left" width: 3.5 }
+reference_lane: "left"
+
+objects { lane: "right" s: 20 }
+objects { lane: "right" s: 29 }

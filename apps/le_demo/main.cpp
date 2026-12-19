@@ -16,6 +16,7 @@
 #include "le_planners/io/parking.hpp"
 #include "le_planners/io/overrides.hpp"
 #include "le_planners/io/paths.hpp"
+#include "le_planners/io/road.hpp"
 #include "le_planners/planning/planner.hpp"
 #include "le_planners/planning/search.hpp"
 #include "le_planners/proto/result.pb.h"
@@ -187,6 +188,8 @@ namespace
             return le_planners::tamp::LoadProblem(paths.Resolve(src.tamp().problem_file())).MakeScene();
         if(src.has_parking())
             return le_planners::io::LoadParkingScene(src.parking(), paths, seed);
+        if(src.has_road())
+            return le_planners::io::LoadRoadScene(src.road(), paths);
         throw le_planners::ConfigError("the config has no `scene` section");
     }
 

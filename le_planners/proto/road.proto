@@ -1,0 +1,74 @@
+// A road (data/road/*.textproto, protobuf text format): its course, its
+// lanes, and the cars and obstacles that stand on it. A run config picks the
+// road, where the car starts, and what it must do:
+//
+//   scene { road { road_file: "data/road/pull_over.textproto" start { lane: "middle" s: 4 }
+//                  target_lane: "middle" stop { lane: "shoulder" s: 58.5 gap_start: 47 gap_end: 63 } } }
+//
+// Positions are in SL: s metres along the road, and l metres to the left of a
+// lane's centre. le_planners/io/road.cpp turns it into a Scene.
+syntax = "proto3";
+
+package le_planners.config;
+
+import "le_planners/proto/parking.proto";
+
+message RoadLayout {
+  Pose start = 1;                    // the centre of `reference_lane` at s = 0
+  repeated RoadSegment segments = 2;
+  repeated RoadLane lanes = 3;       // from right to left
+  string reference_lane = 4;         // its centre is the reference line (l = 0)
+  repeated RoadObject objects = 5;
+}
+
+// The curvature goes linearly from that of the segment before (0 for the
+// first) to end_curvature, in 1/m, positive to the left. So { length: 20 } is
+// straight after a straight one, and two segments with the same end_curvature
+// are a clothoid and then an arc.
+message RoadSegment {
+  double length = 1;
+  double end_curvature = 2;
+}
+
+message RoadLane {
+  string name = 1;
+  double width = 2;
+}
+
+// Something that stands on the road: a car, a box or a round obstacle.
+message RoadObject {
+  string lane = 1;
+  double s = 2;                      // its centre
+  double offset = 3;                 // to the left of the lane's centre
+  double turn_deg = 4;               // from the road's direction
+  // "car" (default) is drawn as a car; others as their kind (wall, cone, ...).
+  string kind = 5;
+  optional double length = 6;        // 4
+  optional double width = 7;         // 1.8
+  optional double radius = 8;        // set: round
+}
+
+message RoadPlace {
+  string lane = 1;
+  double s = 2;
+}
+
+// Pull over: end at (lane, s), along the road, with the whole car between
+// gap_start and gap_end and inside the lane.
+message RoadStop {
+  string lane = 1;
+  double s = 2;
+  double gap_start = 3;
+  double gap_end = 4;
+}
+
+// One query: the road, the car's start, the lane to drive in, and where it ends.
+message RoadScene {
+  string road_file = 1;
+  RoadPlace start = 2;
+  string target_lane = 3;
+  oneof end {
+    double goal_s = 4;               // drive until here
+    RoadStop stop = 5;               // or stop here
+  }
+}

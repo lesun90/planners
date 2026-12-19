@@ -7,12 +7,14 @@ cc_library(
         "overrides.cpp",
         "parking.cpp",
         "paths.cpp",
+        "road.cpp",
     ],
     hdrs = [
         "loaders.hpp",
         "overrides.hpp",
         "parking.hpp",
         "paths.hpp",
+        "road.hpp",
     ],
     visibility = ["//visibility:public"],
     deps = [

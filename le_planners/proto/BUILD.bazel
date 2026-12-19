@@ -11,6 +11,7 @@ proto_library(
         "common.proto",
         "parking.proto",
         "result.proto",
+        "road.proto",
         "robots.proto",
         "run_config.proto",
         "search.proto",

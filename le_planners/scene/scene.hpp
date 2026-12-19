@@ -2,6 +2,7 @@
 // Planar workspace: bounds, obstacles, boundary walls, robot starts and goals.
 // Collision checks are exact 2-D polygon tests.
 
+#include "le_planners/algo/frenet.hpp"
 #include "le_planners/algo/types.hpp"
 #include "le_planners/geometry/grid.hpp"
 #include "le_planners/geometry/polygon.hpp"
@@ -35,9 +36,9 @@ namespace le_planners
         std::vector<Disc>     goals;      // one per robot (centre + radius)
         std::optional<CameraHint> camera;
 
-        // ---- parking lots (io/parking.cpp) and follow scenes (io/loaders.cpp) ----
+        // ---- parking lots (io/parking.cpp), roads (io/road.cpp) and follow scenes (io/loaders.cpp) ----
         /// Painted lines: drawn on the floor, no collision. Parking: the
-        /// spaces' lines. Follow: the outline of the tubes.
+        /// spaces' lines. Road: the lanes. Follow: the outline of the tubes.
         std::vector<std::vector<Point2>> markings;
         /// Text on the floor (space names, waypoint numbers).
         std::vector<std::pair<Point2, std::string>> labels;
@@ -52,6 +53,9 @@ namespace le_planners
         /// Empty, or one per robot: the pose each robot must end at (the
         /// goal discs above stay, centred on it, for planners that ignore it).
         std::vector<algo::GoalPose> goal_poses;
+        /// Road scenes only (io/road.cpp): the reference line, the edges, the
+        /// lane to drive in and where to end, in SL.
+        std::optional<algo::Road> road;
         std::string           name;
 
         /// Four walls of `thickness` centred on the
