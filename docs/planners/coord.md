@@ -31,7 +31,7 @@ The team is solved when every robot's last position is within 5 m of its goal.
 
 ## Paper
 
-D. Le and E. Plaku. *Multi-Robot Motion Planning with Dynamics via Coordinated Sampling-Based Expansion Guided by Multi-Agent Search.* IEEE Robotics and Automation Letters 4(2), pp. 1868–1875, 2019. [doi:10.1109/LRA.2019.2898087](https://doi.org/10.1109/LRA.2019.2898087). Project page: <https://withduong.com/research/multi-mp/>.
+D. Le and E. Plaku. *Multi-Robot Motion Planning with Dynamics via Coordinated Sampling-Based Expansion Guided by Multi-Agent Search.* IEEE Robotics and Automation Letters 4(2), pp. 1868–1875, 2019. [doi:10.1109/LRA.2019.2898087](https://doi.org/10.1109/LRA.2019.2898087). Project page: <https://work.withduong.com/research/multi-mp/>.
 
 It builds on the routes, groups and penalties of [JAIR18](../papers/PaperJAIR18.pdf) (sections 4.1 to 4.4), and on prioritised planning with a reservation table: see [priority](priority.md).
 

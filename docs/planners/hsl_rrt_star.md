@@ -72,7 +72,7 @@ The times are from one core of an AMD Ryzen 7 6800H. The paper gives a cycle 0.0
 
 ## Paper
 
-D. Le, Z. Liu, J. Jin, K. Zhang and B. Zhang. *Historical Improvement Optimal Motion Planning with Model Predictive Trajectory Optimization for On-road Autonomous Vehicle.* IECON 2019, 45th Annual Conference of the IEEE Industrial Electronics Society, pp. 5223–5230, 2019. [PDF](../papers/le2019.pdf), [doi:10.1109/IECON.2019.8927189](https://doi.org/10.1109/IECON.2019.8927189). Project page: <https://withduong.com/research/hsl-mp/>.
+D. Le, Z. Liu, J. Jin, K. Zhang and B. Zhang. *Historical Improvement Optimal Motion Planning with Model Predictive Trajectory Optimization for On-road Autonomous Vehicle.* IECON 2019, 45th Annual Conference of the IEEE Industrial Electronics Society, pp. 5223–5230, 2019. [PDF](../papers/le2019.pdf), [doi:10.1109/IECON.2019.8927189](https://doi.org/10.1109/IECON.2019.8927189). Project page: <https://work.withduong.com/research/hsl-mp/>.
 
 | In the paper | In the code |
 |---|---|

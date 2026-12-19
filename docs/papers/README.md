@@ -1,6 +1,6 @@
 # Papers
 
-The research planners in le_planners come from these papers. Code comments cite them by tag, for example `[ICAPS17]`. More on each project: <https://withduong.com/research/>.
+The research planners in le_planners come from these papers. Code comments cite them by tag, for example `[ICAPS17]`. More on each project: <https://work.withduong.com/research/>.
 
 | Tag | Paper | PDF |
 |---|---|---|
